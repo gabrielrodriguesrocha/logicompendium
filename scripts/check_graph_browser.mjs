@@ -110,7 +110,7 @@ try{
   }
   assert.equal(await page.locator('.node').count(),catalog.logics.filter(l=>l.metadata.family==='Description').length);
   assert.ok(await page.evaluate(()=>retainedSVG===document.querySelector('svg.graph')&&retainedNode===document.querySelector('[data-node="SROIQ"]')));
-  await page.getByRole('button',{name:/Relationships/}).click();
+  await page.getByRole('button',{name:/Filters/}).click();
   const expansions=page.locator('[data-type="language_extension"]');
   await expansions.uncheck();
   assert.equal(await page.locator('.edge.language_extension').count(),0);
@@ -122,7 +122,7 @@ try{
   await page.locator('#detail-dialog[open]').waitFor();
   assert.ok((await page.locator('#detail-content').textContent()).includes(edgeData.description));
   await page.keyboard.press('Escape');
-  await page.getByRole('button',{name:/Relationships/}).click();
+  await page.getByRole('button',{name:/Filters/}).click();
   await page.locator('#search').fill('no-such-logic-xyz');
   await page.locator('#map-empty').waitFor({state:'visible'});
   assert.equal(await page.locator('.node').count(),0);
@@ -140,14 +140,65 @@ try{
   assert.equal(await page.locator('.node-comparison:not([display="none"])').count(),2);
   assert.equal(await page.locator('#logic-atlas-arrow').count(),1);
   await page.setViewportSize({width:390,height:844});
+  await page.getByRole('button',{name:/Filters/}).click();
   await page.locator('#compact-family').selectOption('Modal');
   assert.equal(await page.locator('.node').count(),modal.length);
   assert.ok(await page.locator('#logic-tag').isVisible());
   assert.ok(await page.locator('#record-kind').isVisible());
   await page.getByRole('button',{name:'Fit map',exact:true}).click();
   assert.ok(await page.locator('svg.graph').isVisible());
+  await page.getByRole('button',{name:/Filters/}).click();
+  for(const viewport of [{width:390,height:844},{width:320,height:568},{width:844,height:390},{width:1440,height:1100}]){
+    await page.setViewportSize(viewport);
+    await page.waitForFunction(()=>{
+      const svg=document.querySelector('svg.graph'),box=svg.getBoundingClientRect(),view=svg.viewBox.baseVal;
+      return Math.abs(box.width-view.width)<1&&Math.abs(box.height-view.height)<1;
+    });
+    const bounds=await page.locator('svg.graph').boundingBox();
+    assert.ok(bounds.x>=0&&bounds.x+bounds.width<=viewport.width+1);
+    assert.ok(bounds.y>=0&&bounds.y+bounds.height<=viewport.height+1);
+    assert.ok(bounds.width>=viewport.width*(viewport.width<=850?.98:.7));
+    if(viewport.width<=520)assert.ok(bounds.height>=viewport.height*(viewport.width<=320?.5:.6));
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+    await page.getByRole('button',{name:'Fit map',exact:true}).click();
+    assert.ok(await page.locator('.node').evaluateAll(nodes=>nodes.every(node=>{
+      const box=node.getBoundingClientRect(),map=document.querySelector('svg.graph').getBoundingClientRect();
+      return box.left>=map.left&&box.right<=map.right&&box.top>=map.top&&box.bottom<=map.bottom;
+    })));
+    await page.screenshot({path:`/tmp/logicompendium-${viewport.width}x${viewport.height}.png`});
+  }
+  await page.getByRole('button',{name:'Expand map',exact:true}).click();
+  await page.waitForFunction(()=>document.querySelector('svg.graph').clientHeight===innerHeight);
+  assert.equal((await page.locator('svg.graph').boundingBox()).width,1440);
+  await page.keyboard.press('Escape');
+  assert.equal(await page.locator('.map-expand').getAttribute('aria-pressed'),'false');
+  const phone=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
+  phone.on('pageerror',error=>errors.push(error.message));
+  await phone.goto(page.url());
+  await phone.locator('.node').first().waitFor();
+  await phone.getByRole('button',{name:/Filters/}).tap();
+  await phone.locator('#compact-family').selectOption('Modal');
+  await phone.getByRole('button',{name:/Filters/}).tap();
+  await phone.locator('[data-node="K"]').tap();
+  assert.equal(await phone.locator('[data-node="K"]').getAttribute('aria-pressed'),'true');
+  await phone.getByRole('button',{name:/View system/}).tap();
+  await phone.locator('#detail-dialog[open]').waitFor();
+  await phone.getByRole('button',{name:'Close system details'}).tap();
+  const touchCamera=await phone.locator('#graph-scene').getAttribute('transform');
+  const touch=await phone.context().newCDPSession(phone);
+  const map=await phone.locator('svg.graph').boundingBox(),cx=map.x+map.width/2,cy=map.y+map.height/2;
+  await touch.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:cx-30,y:cy,id:1},{x:cx+30,y:cy,id:2}]});
+  await touch.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:cx-65,y:cy-20,id:1},{x:cx+65,y:cy+20,id:2}]});
+  await touch.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+  assert.notEqual(await phone.locator('#graph-scene').getAttribute('transform'),touchCamera);
+  await phone.getByRole('button',{name:'Expand map',exact:true}).tap();
+  await phone.waitForFunction(()=>document.querySelector('svg.graph').clientHeight===innerHeight);
+  await phone.screenshot({path:'/tmp/logicompendium-mobile-expanded.png'});
+  await phone.getByRole('button',{name:'Exit expanded map',exact:true}).tap();
+  await phone.screenshot({path:'/tmp/logicompendium-mobile-touch.png'});
+  await phone.close();
   assert.deepEqual(errors,[]);
-  console.log('Browser checks passed: property formula layout, offline D3 render, joins, selection, details, zoom/pan/fit, filters, edge keyboard access, empty state, comparison, navigation and mobile viewport.');
+  console.log('Browser checks passed: property formula layout, offline D3 render, joins, selection, details, zoom/pan/fit, filters, edge keyboard access, empty state, comparison, navigation, responsive viewport, expanded map and mobile touch gestures.');
 }finally{
   await browser.close();
 }

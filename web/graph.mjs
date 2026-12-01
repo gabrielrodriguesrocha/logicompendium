@@ -5,12 +5,12 @@ import * as distribution from './vendor/d3/d3.min.js';
 const d3 = globalThis.d3 ?? distribution.default;
 const WIDTH=1120, HEIGHT=530, MIN_SCALE=.001, MAX_SCALE=3;
 
-export function fitTransform(points){
+export function fitTransform(points,width=WIDTH,height=HEIGHT){
   if(!points.length)return d3.zoomIdentity;
   const minX=d3.min(points,p=>p[0])-100,maxX=d3.max(points,p=>p[0])+100;
   const minY=d3.min(points,p=>p[1])-65,maxY=d3.max(points,p=>p[1])+65;
-  const k=Math.max(MIN_SCALE,Math.min(1.6,(WIDTH-100)/(maxX-minX),(HEIGHT-100)/(maxY-minY)));
-  return d3.zoomIdentity.translate(WIDTH/2-k*(minX+maxX)/2,HEIGHT/2-k*(minY+maxY)/2).scale(k);
+  const k=Math.max(MIN_SCALE,Math.min(1.6,Math.max(1,width-48)/(maxX-minX),Math.max(1,height-48)/(maxY-minY)));
+  return d3.zoomIdentity.translate(width/2-k*(minX+maxX)/2,height/2-k*(minY+maxY)/2).scale(k);
 }
 
 export function edgePath(a,b,index){
@@ -26,7 +26,9 @@ export function edgePath(a,b,index){
 
 /** Own SVG rendering and interaction; callers supply catalog labels and actions. */
 export function createGraph(element,{name,label,familyColor,subtitle,onSelect,onOpen,onRelation,onTransform,transform}){
-  const svg=d3.select(element).attr('viewBox',`0 0 ${WIDTH} ${HEIGHT}`)
+  let width=element.clientWidth||WIDTH,height=element.clientHeight||HEIGHT;
+  let fitted=false;
+  const svg=d3.select(element).attr('viewBox',`0 0 ${width} ${height}`)
     .attr('role','group').attr('aria-label','Interactive map of logical systems');
   const marker=svg.append('defs').append('marker').attr('id','logic-atlas-arrow')
     .attr('viewBox','0 0 10 10').attr('refX',8).attr('refY',5)
@@ -36,18 +38,35 @@ export function createGraph(element,{name,label,familyColor,subtitle,onSelect,on
   const edgeLayer=scene.append('g').attr('class','graph-edges');
   const nodeLayer=scene.append('g').attr('class','graph-nodes');
   let points=[];
-  const behavior=d3.zoom().extent([[0,0],[WIDTH,HEIGHT]]).scaleExtent([MIN_SCALE,MAX_SCALE])
+  const behavior=d3.zoom().extent(()=>[[0,0],[width,height]]).scaleExtent([MIN_SCALE,MAX_SCALE])
     .clickDistance(4)
     .filter(event=>(!event.ctrlKey||event.type==='wheel')&&!event.button&&
-      (event.type==='wheel'||!event.target.closest('[data-node],[data-relation]')))
+      (event.type==='wheel'||event.type.startsWith('touch')||!event.target.closest('[data-node],[data-relation]')))
     .on('start.graph',()=>svg.classed('dragging',true))
     .on('zoom.graph',event=>{
+      if(event.sourceEvent)fitted=false;
       scene.attr('transform',event.transform);
       onTransform?.({x:event.transform.x,y:event.transform.y,k:event.transform.k});
     })
     .on('end.graph',()=>svg.classed('dragging',false));
   svg.call(behavior).on('dblclick.zoom',null);
   svg.call(behavior.transform,d3.zoomIdentity.translate(transform?.x??0,transform?.y??0).scale(transform?.k??1));
+
+  function fit(){
+    fitted=true;
+    if(points.length)svg.call(behavior.transform,fitTransform(points,width,height));
+  }
+  // Match SVG units to CSS pixels so tall screens get a tall, usable camera.
+  const observer=new ResizeObserver(()=>{
+    const nextWidth=element.clientWidth,nextHeight=element.clientHeight;
+    if(!nextWidth||!nextHeight||(nextWidth===width&&nextHeight===height))return;
+    const camera=d3.zoomTransform(element),center=camera.invert([width/2,height/2]);
+    width=nextWidth;height=nextHeight;
+    svg.attr('viewBox',`0 0 ${width} ${height}`);
+    if(fitted)fit();
+    else svg.call(behavior.transform,d3.zoomIdentity.translate(width/2-center[0]*camera.k,height/2-center[1]*camera.k).scale(camera.k));
+  });
+  observer.observe(element);
 
   function update(logics,relations,positions,selected,compare){
     points=logics.map(item=>positions[item.logic_id]);
@@ -110,8 +129,8 @@ export function createGraph(element,{name,label,familyColor,subtitle,onSelect,on
 
   return {
     update,
-    fit(){if(points.length)svg.call(behavior.transform,fitTransform(points));},
-    scaleBy(factor){svg.call(behavior.scaleBy,factor);},
-    destroy(){svg.on('.zoom',null).classed('dragging',false);svg.selectAll('*').on('.graph',null).remove();},
+    fit,
+    scaleBy(factor){fitted=false;svg.call(behavior.scaleBy,factor);},
+    destroy(){observer.disconnect();svg.on('.zoom',null).classed('dragging',false);svg.selectAll('*').on('.graph',null).remove();},
   };
 }

@@ -10,14 +10,14 @@
   <link rel="stylesheet" href="./style.css">
   <script type="module" src="./app.js"></script>
 </head>
-<body>
+<body data-view="graph">
   <aside class="sidebar">
     <a class="brand" href="./" aria-label="Logicompendium home"><span class="brand-mark">∴</span><span>Logicompendium<small>A MAP OF REASONING</small></span></a>
     <div class="nav-label">EXPLORE</div>
     <nav aria-label="Main navigation">
-      <button class="nav-item active" data-view="graph"><span>⌘</span> Relationship map <kbd>1</kbd></button>
-      <button class="nav-item" data-view="catalog"><span>▦</span> Logic catalog <kbd>2</kbd></button>
-      <button class="nav-item" data-view="sources"><span>▤</span> Bibliography <kbd>3</kbd></button>
+      <button class="nav-item active" data-view="graph" data-mobile-label="Map"><span>⌘</span> Relationship map <kbd>1</kbd></button>
+      <button class="nav-item" data-view="catalog" data-mobile-label="Catalog"><span>▦</span> Logic catalog <kbd>2</kbd></button>
+      <button class="nav-item" data-view="sources" data-mobile-label="Sources"><span>▤</span> Bibliography <kbd>3</kbd></button>
     </nav>
     <div class="sidebar-rule"></div>
     <div class="nav-label">LOGIC FAMILIES <button id="clear-families" title="Show all families">Reset</button></div>
@@ -29,9 +29,9 @@
     <header class="topbar"><div><span class="breadcrumb">Explore</span><span class="slash">/</span><span id="page-name">Relationship map</span></div><div class="topbar-right"><span class="local-badge">Logic explorer</span><button id="compare-button" class="button small" disabled>⇄ Compare <span id="compare-count">0</span></button><button id="export-button" class="button small">↓ Export JSON</button></div></header>
     <section class="stats" aria-label="Catalog statistics" id="stats"></section>
     <section class="workspace" id="workspace">
-      <div class="workspace-toolbar"><div class="view-switch"><button data-view="graph" class="active">⌘ Map</button><button data-view="catalog">▦ Catalog</button></div><button id="lfi-filter" class="button small" aria-pressed="false">LFIs only</button><label class="search"><span>⌕</span><input id="search" type="search" placeholder="Search logics, aliases, authors…" aria-label="Search logics, aliases, authors"><kbd>/</kbd></label><button class="button small" id="filters-button" aria-expanded="false">☷ Relationships <span id="filter-count"></span></button></div>
+      <div class="workspace-toolbar"><div class="view-switch"><button data-view="graph" class="active">⌘ Map</button><button data-view="catalog">▦ Catalog</button></div><button id="lfi-filter" class="button small" aria-pressed="false">LFIs only</button><label class="search"><span>⌕</span><input id="search" type="search" placeholder="Search logics, aliases, authors…" aria-label="Search logics, aliases, authors"><kbd>/</kbd></label><button class="button small" id="filters-button" aria-expanded="false" aria-controls="relationship-filters logic-filters">☷ Filters <span id="filter-count"></span></button></div>
       <div id="relationship-filters" class="relationship-filters" hidden></div>
-      <div class="logic-filters" aria-label="Logic filters">
+      <div id="logic-filters" class="logic-filters" aria-label="Logic filters">
         <label>Family <select id="compact-family" aria-label="Filter by logic family"></select></label>
         <label>Tag <select id="logic-tag" aria-label="Filter by tag"></select></label>
         <label>Records <select id="record-kind" aria-label="Filter by record kind"><option value="">All records</option><option value="system">Individual systems</option><option value="family">Families / frameworks</option></select></label>

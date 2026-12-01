@@ -4,6 +4,7 @@ import {createGraph} from './graph.mjs';
 import {filterLogics} from './filters.mjs';
 
 let graphView=null;
+const portraitMap=matchMedia('(max-width:850px) and (orientation:portrait)');
 
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
@@ -45,6 +46,7 @@ function setDocument(document){
 }
 function renderChrome(){
   const doc=state.document;
+  document.body.dataset.view=state.view;
   $('#lfi-filter').setAttribute('aria-pressed',String(state.lfiOnly));
   const families=[...new Set(doc.logics.map(item=>item.metadata.family))];
   $('#families').innerHTML=families.map(family=>`<div class="family-row"><button class="family ${state.families.has(family)?'':'off'}" data-family="${escape(family)}" aria-pressed="${state.families.has(family)}" style="--family-color:${familyColor(family)}"><span class="dot"></span>${escape(family)}<span class="count">${doc.logics.filter(item=>item.metadata.family===family).length}</span></button><button class="family-only" data-only-family="${escape(family)}" aria-label="Show only ${escape(family)} logics" title="Show only ${escape(family)} logics">Only</button></div>`).join('');
@@ -65,12 +67,13 @@ function renderChrome(){
   $('.workspace-toolbar').hidden=state.view==='sources';
   $('.workspace-toolbar').style.display=state.view==='sources'?'none':'';
   if(state.view==='sources')$('#relationship-filters').hidden=true;
+  $('#workspace').classList.toggle('filters-open',!$('#relationship-filters').hidden);
   $('#filters-button').setAttribute('aria-expanded',String(!$('#relationship-filters').hidden));
   $('#compare-button').disabled=state.compare.size<2;$('#compare-count').textContent=state.compare.size;
   $('#catalog-status').textContent=`${doc.logics.length} records · curated catalog`;
 }
 function render(){if(!state.document)return;renderChrome();({graph:renderGraph,catalog:renderCatalog,sources:renderSources})[state.view]();}
-function switchView(view){if(view!=='graph'){graphView?.destroy();graphView=null;}state.view=view;render();}
+function switchView(view){document.body.classList.remove('map-expanded');if(view!=='graph'){graphView?.destroy();graphView=null;}state.view=view;render();}
 function empty(){return '<div class="empty"><strong>No systems in view.</strong>Try another search or reset the filters.<br><br><button class="button small" data-action="reset-filters">Reset filters</button></div>';}
 function renderCatalog(){
   const list=matchingLogics();
@@ -82,8 +85,12 @@ function renderSources(){
 }
 const positions={CPL:[465,80],IPC:[245,160],K:[125,330],T:[285,410],S4:[465,430],S5:[650,450],FDE:[495,265],K3:[310,285],LP:[670,220],mbC:[825,365],J3:[840,95],LFI1:[990,240]};
 function graphPositions(list){
-  if(state.document.logics.every(l=>positions[l.logic_id]))return Object.fromEntries(list.map(l=>[l.logic_id,positions[l.logic_id]]));
-  return layoutGraph(list,visibleRelations(list));
+  const points=state.document.logics.every(l=>positions[l.logic_id])
+    ?Object.fromEntries(list.map(l=>[l.logic_id,positions[l.logic_id]]))
+    :layoutGraph(list,visibleRelations(list));
+  return portraitMap.matches
+    ?Object.fromEntries(Object.entries(points).map(([id,[x,y]])=>[id,[y*1.5,x*.75]]))
+    :points;
 }
 function fitMap(){graphView?.fit();}
 function zoom(factor){graphView?.scaleBy(factor);}
@@ -91,7 +98,7 @@ function renderGraph(){
   const list=matchingLogics(),relations=visibleRelations(list),points=graphPositions(list);
   if(!$('.graph')){
     graphView?.destroy();
-    $('#view-content').innerHTML=`<div class="map-header"><div><h2>The relationship map</h2><p id="map-counts"></p></div></div><div class="map-wrap"><svg class="graph"></svg><div class="map-context" id="map-context" hidden></div><div class="map-zoom">DRAG TO PAN · SCROLL TO ZOOM · DOUBLE-CLICK TO OPEN</div><div class="map-controls"><button data-zoom="in" aria-label="Zoom in">+</button><button data-zoom="out" aria-label="Zoom out">−</button><button data-zoom="reset" aria-label="Fit map">⤢ Fit</button></div></div><div id="map-empty" hidden>${empty()}</div><div class="map-bottom"><div class="legend"><span><i></i> Extension → stronger system</span><span><i class="embedding"></i> Embedding</span><span><i class="equivalence"></i> Equivalence</span><span><i class="instance"></i> Family member</span><span><i class="conservative_extension"></i> Conservative expansion</span><span><i class="family_extension"></i> Every member extends</span><span><i class="reduction"></i> Reduction translation</span><span><i class="language_extension"></i> Language expansion</span><span><i class="parameter_case"></i> Parameter case</span></div><span>Click a connection for its scope and source ↗</span></div><div id="map-preview"></div>`;
+    $('#view-content').innerHTML=`<div class="map-header"><div><h2>The relationship map</h2><p id="map-counts"></p></div></div><div class="map-wrap"><button class="map-expand button small" data-action="expand-map" aria-label="Expand map" aria-pressed="false">⛶</button><svg class="graph"></svg><div class="map-context" id="map-context" hidden></div><div class="map-zoom"><span class="desktop-hint">Drag to pan · Scroll to zoom</span><span class="touch-hint">Drag to pan · Pinch to zoom</span></div><div class="map-controls"><button data-zoom="in" aria-label="Zoom in">+</button><button data-zoom="out" aria-label="Zoom out">−</button><button data-zoom="reset" aria-label="Fit map">⤢ Fit</button></div></div><div id="map-empty" hidden>${empty()}</div><details class="map-bottom"><summary>Relationship legend</summary><div class="legend"><span><i></i> Extension → stronger system</span><span><i class="embedding"></i> Embedding</span><span><i class="equivalence"></i> Equivalence</span><span><i class="instance"></i> Family member</span><span><i class="conservative_extension"></i> Conservative expansion</span><span><i class="family_extension"></i> Every member extends</span><span><i class="reduction"></i> Reduction translation</span><span><i class="language_extension"></i> Language expansion</span><span><i class="parameter_case"></i> Parameter case</span></div><span>Tap a connection for its scope and source ↗</span></details><div id="map-preview"></div>`;
     graphView=createGraph($('.graph'),{
       name,label,familyColor,
       subtitle:item=>subtitles[item.logic_id]||item.metadata.properties?.definition||item.metadata.family,
@@ -107,9 +114,10 @@ function renderGraph(){
   graphView.update(list,relations.map(relation=>({relation,index:state.document.relations.indexOf(relation)})),points,state.selected,state.compare);
   const selected=logic(state.selected);
   $('#map-preview').innerHTML=selected?`<div class="selection-preview" style="--family-color:${familyColor(selected.metadata.family)}"><div class="preview-symbol">${escape(name(selected.logic_id))}</div><div class="preview-copy"><h3>${escape(selected.metadata.name)} ${tag(selected.metadata.properties?.record_kind==='Family'?'Family / framework':selected.metadata.family,selected.metadata.family)}</h3><p>${mathText(selected.metadata.description||'Explore this system’s formal data and relationships.')}</p></div><button class="text-button" data-action="focus">${state.focus?'Show all':'Focus connections'}</button><button class="button small" data-detail="${escape(selected.logic_id)}">View system ↗</button></div>`:'';
-  const mapKey=JSON.stringify([list.map(item=>item.logic_id),[...state.types]]);
+  const mapKey=JSON.stringify([list.map(item=>item.logic_id),[...state.types],portraitMap.matches]);
   if(mapKey!==state.mapKey){state.mapKey=mapKey;fitMap();}
 }
+portraitMap.addEventListener('change',()=>{if(state.document&&state.view==='graph')renderGraph();});
 function showDialog(dialog){if(!dialog.open)dialog.showModal();}
 function relationCard(relation){return `<article class="relation-card"><header><button class="text-button" data-detail="${escape(relation.parent)}">${escape(name(relation.parent))}</button><span>${relation.relation_type==='equivalence'?'≃':'→'}</span><button class="text-button" data-detail="${escape(relation.child)}">${escape(name(relation.child))}</button><span class="mini-tag">${escape(label(relation.relation_type))}</span></header><p>${mathText(relation.description||'No scope note supplied.')}</p><span class="relation-status">${escape(relation.status||'Unreviewed claim')}</span>${references(relation.references)}</article>`;}
 function openRelation(index){
@@ -152,7 +160,7 @@ document.addEventListener('click',event=>{
   if(button.dataset.toggleCompare){toggleCompare(button.dataset.toggleCompare);openDetail(button.dataset.toggleCompare);return;}
   if(button.dataset.neighborhood){state.tag='';state.recordKind='';state.lfiOnly=false;state.selected=button.dataset.neighborhood;state.focus=true;state.query='';$('#search').value='';state.families=new Set(state.document.logics.map(l=>l.metadata.family));$$('dialog[open]').forEach(d=>d.close());switchView('graph');return;}
   if(button.dataset.zoom){if(button.dataset.zoom==='reset')fitMap();else zoom(button.dataset.zoom==='in'?1.2:1/1.2);return;}
-  const actions={'reset-filters':()=>{state.tag='';state.recordKind='';state.lfiOnly=false;$('#lfi-filter').setAttribute('aria-pressed','false');state.query='';$('#search').value='';state.families=new Set(state.document.logics.map(l=>l.metadata.family));state.types=new Set(state.document.relations.map(r=>r.relation_type));state.focus=false;render();},focus:()=>{state.focus=!state.focus;renderGraph();},unfocus:()=>{state.focus=false;renderGraph();}};
+  const actions={'expand-map':()=>{const expanded=document.body.classList.toggle('map-expanded');const button=$('.map-expand');button.setAttribute('aria-pressed',String(expanded));button.setAttribute('aria-label',expanded?'Exit expanded map':'Expand map');button.textContent=expanded?'✕':'⛶';},'reset-filters':()=>{state.tag='';state.recordKind='';state.lfiOnly=false;$('#lfi-filter').setAttribute('aria-pressed','false');state.query='';$('#search').value='';state.families=new Set(state.document.logics.map(l=>l.metadata.family));state.types=new Set(state.document.relations.map(r=>r.relation_type));state.focus=false;render();},focus:()=>{state.focus=!state.focus;renderGraph();},unfocus:()=>{state.focus=false;renderGraph();}};
   if(button.dataset.action)actions[button.dataset.action]?.();
 });
 document.addEventListener('change',event=>{
@@ -160,6 +168,7 @@ document.addEventListener('change',event=>{
   if(event.target.dataset.compare){toggleCompare(event.target.dataset.compare);}
 });
 document.addEventListener('keydown',event=>{
+  if(event.key==='Escape'&&document.body.classList.contains('map-expanded')&&!$('dialog[open]')){$('.map-expand')?.click();return;}
   if(event.target.closest('textarea,input')||$('dialog[open]')||event.ctrlKey||event.metaKey||event.altKey)return;
   if(event.key==='/'){event.preventDefault();if(state.view==='sources')switchView('graph');$('#search').focus();}
   if(['1','2','3'].includes(event.key))switchView(['graph','catalog','sources'][Number(event.key)-1]);
@@ -167,7 +176,7 @@ document.addEventListener('keydown',event=>{
 $('#search').addEventListener('input',event=>{state.query=event.target.value;if(state.view==='graph')renderGraph();else if(state.view==='catalog')renderCatalog();});
 $('#compare-button').addEventListener('click',openComparison);
 $('#lfi-filter').addEventListener('click',()=>{state.lfiOnly=!state.lfiOnly;state.focus=false;render();});
-$('#filters-button').addEventListener('click',()=>{const filters=$('#relationship-filters');filters.hidden=!filters.hidden;$('#filters-button').setAttribute('aria-expanded',String(!filters.hidden));});
+$('#filters-button').addEventListener('click',()=>{const filters=$('#relationship-filters');filters.hidden=!filters.hidden;$('#workspace').classList.toggle('filters-open',!filters.hidden);$('#filters-button').setAttribute('aria-expanded',String(!filters.hidden));});
 $('#clear-families').addEventListener('click',()=>{state.families=new Set(state.document.logics.map(item=>item.metadata.family));render();});
 $('#compact-family').addEventListener('change',event=>{state.focus=false;state.families=event.target.value?new Set([event.target.value]):new Set(state.document.logics.map(item=>item.metadata.family));render();});
 $('#logic-tag').addEventListener('change',event=>{state.tag=event.target.value;state.focus=false;render();});
