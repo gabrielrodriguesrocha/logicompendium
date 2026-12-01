@@ -86,6 +86,19 @@ try{
     await page.waitForFunction(()=>!document.querySelector('svg.graph').__transition);
   }
 
+  async function assertNeighborhoodFits(page){
+    await settleCamera(page);await settleNeighborhood(page);
+    assert.ok(await page.locator('svg.graph').evaluate(svg=>{
+      const map=svg.getBoundingClientRect();
+      const boxes=[...svg.querySelectorAll('.node:not(.exiting) .node-box')].map(node=>node.getBoundingClientRect());
+      if(!boxes.length)return false;
+      const left=Math.min(...boxes.map(b=>b.left)),right=Math.max(...boxes.map(b=>b.right));
+      const top=Math.min(...boxes.map(b=>b.top)),bottom=Math.max(...boxes.map(b=>b.bottom));
+      return left>=map.left&&right<=map.right&&top>=map.top&&bottom<=map.bottom&&
+        Math.abs((left+right-map.left-map.right)/2)<1&&Math.abs((top+bottom-map.top-map.bottom)/2)<1;
+    }),'The entire direct neighborhood should fit and be centered in the map');
+  }
+
   // Selecting zooms and centers the node while retaining SVG and keyboard focus.
   await page.getByRole('button',{name:'Fit map',exact:true}).click();
   await settleCamera(page);
@@ -239,7 +252,7 @@ try{
   await page.locator('[data-node="K"]').click();await assertCentered(page,'K');
   await page.getByRole('button',{name:'Focus connections',exact:true}).click();
   await settleNeighborhood(page);
-  for(const id of ['T','S4']){
+  for(const id of ['T','S4','S5']){
     const next=page.locator(`[data-node="${id}"]`),position=await next.getAttribute('transform');
     const before=await next.locator('.node-box').boundingBox(),viewport=await page.locator('svg.graph').boundingBox();
     const beforeDistance=Math.hypot(before.x+before.width/2-viewport.x-viewport.width/2,before.y+before.height/2-viewport.y-viewport.height/2);
@@ -248,9 +261,15 @@ try{
     const during=await next.locator('.node-box').boundingBox();
     const duringDistance=Math.hypot(during.x+during.width/2-viewport.x-viewport.width/2,during.y+during.height/2-viewport.y-viewport.height/2);
     assert.ok(duringDistance>beforeDistance*.5,'Centering should animate from the current camera');
-    const entering=page.locator(`[data-node="${id==='T'?'S4':'S5'}"]`);
-    assert.ok(Number(await entering.evaluate(el=>getComputedStyle(el).opacity))<1,'New neighbors should fade in');
-    await assertCentered(page,id);await settleNeighborhood(page);
+    if(id!=='S5'){
+      const entering=page.locator(`[data-node="${id==='T'?'S4':'S5'}"]`);
+      assert.ok(Number(await entering.evaluate(el=>getComputedStyle(el).opacity))<1,'New neighbors should fade in');
+    }
+    await assertNeighborhoodFits(page);
+    if(id==='S5'){
+      const selected=await next.locator('.node-box').boundingBox();
+      assert.ok(Math.abs(selected.x+selected.width/2-viewport.x-viewport.width/2)>20,'Fit should center the neighborhood rather than the selected endpoint');
+    }
     const expected=catalog.relations.filter(r=>r.parent===id||r.child===id).filter(r=>modal.some(l=>l.logic_id===r.parent)&&modal.some(l=>l.logic_id===r.child));
     assert.equal(await page.locator('.edge-hit').count(),expected.length);
     assert.ok(await page.locator('.edge-hit').evaluateAll((edges,{relations,id})=>edges.every(edge=>{
@@ -259,15 +278,16 @@ try{
   }
   // Interrupted fades must revive retained elements without duplicates or stale exits.
   await page.evaluate(()=>{
-    for(const id of ['T','S4','T'])document.querySelector(`[data-node="${id}"]`).dispatchEvent(new MouseEvent('click',{bubbles:true}));
+    for(const id of ['S4','T','S4','T'])document.querySelector(`[data-node="${id}"]`).dispatchEvent(new MouseEvent('click',{bubbles:true}));
   });
-  await assertCentered(page,'T');await settleNeighborhood(page);
+  await assertNeighborhoodFits(page);
   assert.deepEqual(await page.locator('.node').evaluateAll(nodes=>nodes.map(node=>node.dataset.node).sort()),['K','S4','T']);
   assert.equal(await page.locator('.exiting').count(),0);
   await page.emulateMedia({reducedMotion:'reduce'});
   await page.locator('[data-node="S4"]').click();
   assert.equal(await page.locator('.exiting').count(),0);
   assert.equal(await page.locator('.node').evaluateAll(nodes=>nodes.some(node=>!!node.__transition)),false);
+  await assertNeighborhoodFits(page);
   await page.emulateMedia({reducedMotion:'no-preference'});
   await page.locator('[data-action="focus"]').click();await assertCentered(page,'S4');
   await page.getByRole('button',{name:'Expand map',exact:true}).click();
@@ -287,11 +307,11 @@ try{
   assert.equal(await phone.locator('[data-node="K"]').getAttribute('aria-pressed'),'true');
   await phone.getByRole('button',{name:'Focus connections',exact:true}).tap();
   await settleNeighborhood(phone);
-  await phone.locator('[data-node="T"]').tap();await assertCentered(phone,'T');
+  await phone.locator('[data-node="T"]').tap();await assertNeighborhoodFits(phone);
   await settleNeighborhood(phone);
   assert.equal(await phone.locator('.edge-hit').count(),2);
   const kBox=phone.locator('[data-node="K"] .node-box'),kBounds=await kBox.boundingBox();
-  await kBox.tap({position:{x:kBounds.width/2,y:kBounds.height-8}});await assertCentered(phone,'K');
+  await kBox.tap({position:{x:kBounds.width/2,y:kBounds.height-8}});await assertNeighborhoodFits(phone);
   await settleNeighborhood(phone);
   await phone.locator('[data-action="focus"]').tap();
   assert.equal(await phone.locator('[data-node="K"]').getAttribute('aria-pressed'),'true');

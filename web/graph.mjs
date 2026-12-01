@@ -92,6 +92,8 @@ export function createGraph(element,{name,label,familyColor,subtitle,onSelect,on
   svg.call(behavior.transform,d3.zoomIdentity.translate(transform?.x??0,transform?.y??0).scale(transform?.k??1));
 
   function fit({animate=false}={}){
+    width=element.clientWidth||width;height=element.clientHeight||height;
+    svg.attr('viewBox',`0 0 ${width} ${height}`);
     pan=null;
     fitted=true;
     if(points.length)animateTo(fitTransform(points,width,height),animate?650:0);

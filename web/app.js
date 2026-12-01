@@ -100,7 +100,7 @@ function setConnectionFocus(focus){
   state.focus=focus;
   renderGraph({centerSelection:!focus});
 }
-function renderGraph({centerSelection=false}={}){
+function renderGraph({centerSelection=false,fitNeighborhood=false}={}){
   const list=matchingLogics(),relations=visibleRelations(list),points=graphPositions(list);
   if(!$('.graph')){
     graphView?.destroy();
@@ -108,7 +108,7 @@ function renderGraph({centerSelection=false}={}){
     graphView=createGraph($('.graph'),{
       name,label,familyColor,
       subtitle:item=>subtitles[item.logic_id]||item.metadata.properties?.definition||item.metadata.family,
-      onSelect:id=>{state.selected=id;renderGraph({centerSelection:true});},
+      onSelect:id=>{state.selected=id;renderGraph({centerSelection:!state.focus,fitNeighborhood:state.focus});},
       onOpen:openDetail,onRelation:openRelation,
       onTransform:transform=>{state.pan=transform;},transform:state.pan,
     });
@@ -121,7 +121,10 @@ function renderGraph({centerSelection=false}={}){
   const selected=logic(state.selected);
   $('#map-preview').innerHTML=selected?`<div class="selection-preview" style="--family-color:${familyColor(selected.metadata.family)}"><div class="preview-symbol">${escape(name(selected.logic_id))}</div><div class="preview-copy"><h3>${escape(selected.metadata.name)} ${tag(selected.metadata.properties?.record_kind==='Family'?'Family / framework':selected.metadata.family,selected.metadata.family)}</h3><p>${mathText(selected.metadata.description||'Explore this system’s formal data and relationships.')}</p></div><button class="text-button" data-action="focus">${state.focus?'Show all':'Focus connections'}</button><button class="button small" data-detail="${escape(selected.logic_id)}">View system ↗</button></div>`:'';
   const mapKey=JSON.stringify([list.map(item=>item.logic_id),[...state.types],portraitMap.matches]);
-  if(centerSelection&&list.some(item=>item.logic_id===state.selected)){
+  if(fitNeighborhood){
+    state.mapKey=mapKey;
+    fitMap(true);
+  }else if(centerSelection&&list.some(item=>item.logic_id===state.selected)){
     state.mapKey=mapKey;
     graphView.focus(state.selected);
   }else if(mapKey!==state.mapKey){state.mapKey=mapKey;fitMap();}
