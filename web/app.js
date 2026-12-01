@@ -92,7 +92,7 @@ function graphPositions(list){
     ?Object.fromEntries(Object.entries(points).map(([id,[x,y]])=>[id,[y*1.5,x*.75]]))
     :points;
 }
-function fitMap(){graphView?.fit();}
+function fitMap(animate=false){graphView?.fit({animate});}
 function zoom(factor){graphView?.scaleBy(factor);}
 function renderGraph(){
   const list=matchingLogics(),relations=visibleRelations(list),points=graphPositions(list);
@@ -159,7 +159,7 @@ document.addEventListener('click',event=>{
   if(button.dataset.family){const family=button.dataset.family;if(state.families.has(family))state.families.delete(family);else state.families.add(family);render();return;}
   if(button.dataset.toggleCompare){toggleCompare(button.dataset.toggleCompare);openDetail(button.dataset.toggleCompare);return;}
   if(button.dataset.neighborhood){state.tag='';state.recordKind='';state.lfiOnly=false;state.selected=button.dataset.neighborhood;state.focus=true;state.query='';$('#search').value='';state.families=new Set(state.document.logics.map(l=>l.metadata.family));$$('dialog[open]').forEach(d=>d.close());switchView('graph');return;}
-  if(button.dataset.zoom){if(button.dataset.zoom==='reset')fitMap();else zoom(button.dataset.zoom==='in'?1.2:1/1.2);return;}
+  if(button.dataset.zoom){if(button.dataset.zoom==='reset')fitMap(true);else zoom(button.dataset.zoom==='in'?1.2:1/1.2);return;}
   const actions={'expand-map':()=>{const expanded=document.body.classList.toggle('map-expanded');const button=$('.map-expand');button.setAttribute('aria-pressed',String(expanded));button.setAttribute('aria-label',expanded?'Exit expanded map':'Expand map');button.textContent=expanded?'✕':'⛶';},'reset-filters':()=>{state.tag='';state.recordKind='';state.lfiOnly=false;$('#lfi-filter').setAttribute('aria-pressed','false');state.query='';$('#search').value='';state.families=new Set(state.document.logics.map(l=>l.metadata.family));state.types=new Set(state.document.relations.map(r=>r.relation_type));state.focus=false;render();},focus:()=>{state.focus=!state.focus;renderGraph();},unfocus:()=>{state.focus=false;renderGraph();}};
   if(button.dataset.action)actions[button.dataset.action]?.();
 });

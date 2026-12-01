@@ -37,25 +37,64 @@ export function createGraph(element,{name,label,familyColor,subtitle,onSelect,on
   const scene=svg.append('g').attr('id','graph-scene');
   const edgeLayer=scene.append('g').attr('class','graph-edges');
   const nodeLayer=scene.append('g').attr('class','graph-nodes');
-  let points=[],nodePositions={};
+  let points=[],nodePositions={},pan=null;
+  const reducedMotion=matchMedia('(prefers-reduced-motion: reduce)');
+  function animateTo(target,duration,ease=d3.easeCubicInOut){
+    svg.interrupt();
+    if(duration&&!reducedMotion.matches)svg.transition().duration(duration).ease(ease).call(behavior.transform,target);
+    else svg.call(behavior.transform,target);
+  }
+  function coast(event){
+    const release=pan;pan=null;
+    if(!release||reducedMotion.matches||release.pinching||release.distance<4||
+      !['mouseup','touchend'].includes(event.sourceEvent?.type)||performance.now()-release.time>80)return;
+    const speed=Math.hypot(release.vx,release.vy);
+    if(speed<.04)return;
+    // Keep momentum short and bounded, even after a very fast flick.
+    const travel=Math.min(140,speed*120),camera=d3.zoomTransform(element);
+    animateTo(d3.zoomIdentity.translate(camera.x+release.vx/speed*travel,camera.y+release.vy/speed*travel).scale(camera.k),280,d3.easeCubicOut);
+  }
   const behavior=d3.zoom().extent(()=>[[0,0],[width,height]]).scaleExtent([MIN_SCALE,MAX_SCALE])
+    .interpolate((a,b)=>{
+      const x=d3.interpolateNumber(a[0],b[0]),y=d3.interpolateNumber(a[1],b[1]);
+      const size=d3.interpolateNumber(Math.log(a[2]),Math.log(b[2]));
+      return t=>[x(t),y(t),Math.exp(size(t))];
+    })
     .clickDistance(4)
     .filter(event=>(!event.ctrlKey||event.type==='wheel')&&!event.button&&
       (event.type==='wheel'||event.type.startsWith('touch')||!event.target.closest('[data-node],[data-relation]')))
-    .on('start.graph',event=>{if(event.sourceEvent)svg.interrupt();svg.classed('dragging',true);})
+    .on('start.graph',event=>{
+      if(event.sourceEvent){
+        svg.interrupt();
+        pan={x:event.transform.x,y:event.transform.y,k:event.transform.k,time:performance.now(),vx:0,vy:0,distance:0,pinching:false};
+      }
+      svg.classed('dragging',!!event.sourceEvent);
+    })
     .on('zoom.graph',event=>{
-      if(event.sourceEvent)fitted=false;
+      if(event.sourceEvent){
+        fitted=false;
+        if(pan){
+          const source=event.sourceEvent,now=performance.now();
+          if(source.touches?.length>1||Math.abs(event.transform.k-pan.k)>.000001)pan.pinching=true;
+          if(['mousemove','touchmove'].includes(source.type)){
+            const dt=Math.max(8,now-pan.time),dx=event.transform.x-pan.x,dy=event.transform.y-pan.y;
+            pan.vx=.65*dx/dt+.35*pan.vx;pan.vy=.65*dy/dt+.35*pan.vy;
+            pan.distance+=Math.hypot(dx,dy);
+            pan.x=event.transform.x;pan.y=event.transform.y;pan.time=now;
+          }
+        }
+      }
       scene.attr('transform',event.transform);
       onTransform?.({x:event.transform.x,y:event.transform.y,k:event.transform.k});
     })
-    .on('end.graph',()=>svg.classed('dragging',false));
+    .on('end.graph',event=>{svg.classed('dragging',false);coast(event);});
   svg.call(behavior).on('dblclick.zoom',null);
   svg.call(behavior.transform,d3.zoomIdentity.translate(transform?.x??0,transform?.y??0).scale(transform?.k??1));
 
-  function fit(){
-    svg.interrupt();
+  function fit({animate=false}={}){
+    pan=null;
     fitted=true;
-    if(points.length)svg.call(behavior.transform,fitTransform(points,width,height));
+    if(points.length)animateTo(fitTransform(points,width,height),animate?650:0);
   }
   // Match SVG units to CSS pixels so tall screens get a tall, usable camera.
   const observer=new ResizeObserver(()=>{
@@ -142,12 +181,14 @@ export function createGraph(element,{name,label,familyColor,subtitle,onSelect,on
       svg.attr('viewBox',`0 0 ${width} ${height}`);
       const k=Math.max(d3.zoomTransform(element).k,Math.min(1.6,(width-48)/122,(height-48)/70));
       const target=d3.zoomIdentity.translate(width/2-point[0]*k,height/2-point[1]*k).scale(k);
-      svg.interrupt();
-      const duration=matchMedia('(prefers-reduced-motion: reduce)').matches?0:280;
-      if(duration)svg.transition().duration(duration).call(behavior.transform,target);
-      else svg.call(behavior.transform,target);
+      pan=null;
+      animateTo(target,420);
     },
-    scaleBy(factor){svg.interrupt();fitted=false;svg.call(behavior.scaleBy,factor);},
+    scaleBy(factor){
+      pan=null;svg.interrupt();fitted=false;
+      const camera=d3.zoomTransform(element),k=Math.max(MIN_SCALE,Math.min(MAX_SCALE,camera.k*factor));
+      animateTo(d3.zoomIdentity.translate(width/2-(width/2-camera.x)*k/camera.k,height/2-(height/2-camera.y)*k/camera.k).scale(k),180);
+    },
     destroy(){svg.interrupt();observer.disconnect();svg.on('.zoom',null).classed('dragging',false);svg.selectAll('*').on('.graph',null).remove();},
   };
 }

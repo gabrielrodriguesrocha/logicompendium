@@ -8,6 +8,7 @@ try{
   const page=await browser.newPage({viewport:{width:1440,height:1100}});
   page.setDefaultTimeout(10000);
   const errors=[];
+  const settleCamera=page=>page.waitForFunction(()=>!document.querySelector('svg.graph').__transition);
   page.on('pageerror',error=>errors.push(error.message));
   // All scripts and graph assets must work without third-party network requests.
   await page.route('**/*',route=>{
@@ -51,6 +52,7 @@ try{
   assert.equal(await page.locator('[data-node]').evaluateAll(nodes=>nodes.filter(node=>/^C\d+$/.test(node.dataset.node)).length),0);
   for(const id of ['Cn','SROIQ','KLFI1','PALFI1','UMLFI1']){
     await page.getByRole('button',{name:'Fit map',exact:true}).click();
+    await settleCamera(page);
     await page.locator(`[data-node="${id}"]`).dblclick();
     await page.locator('#detail-dialog[open]').waitFor();
     const properties=page.locator('.property-grid');
@@ -85,6 +87,7 @@ try{
 
   // Selecting zooms and centers the node while retaining SVG and keyboard focus.
   await page.getByRole('button',{name:'Fit map',exact:true}).click();
+  await settleCamera(page);
   const node=page.locator('[data-node="SROIQ"]');
   await page.evaluate(()=>{
     globalThis.retainedSVG=document.querySelector('svg.graph');
@@ -106,21 +109,47 @@ try{
   // One D3 camera handles buttons, wheel gestures, dragging and Fit.
   const transform=()=>page.locator('#graph-scene').getAttribute('transform');
   await page.getByRole('button',{name:'Fit map',exact:true}).click();
+  await settleCamera(page);
   const fitted=await transform();
   await node.click();
   await assertCentered(page,'SROIQ');
   await page.getByRole('button',{name:'Zoom in',exact:true}).click();
+  await settleCamera(page);
   const zoomed=await transform();assert.notEqual(zoomed,fitted);
-  await node.click();await assertCentered(page,'SROIQ');assert.equal(await transform(),zoomed);
+  const zoomScale=await page.evaluate(()=>d3.zoomTransform(document.querySelector('svg.graph')).k);
+  await node.click();await assertCentered(page,'SROIQ');
+  assert.equal(await page.evaluate(()=>d3.zoomTransform(document.querySelector('svg.graph')).k),zoomScale);
   const box=await page.locator('svg.graph').boundingBox();
   await page.mouse.move(box.x+25,box.y+25);await page.mouse.wheel(0,-200);
   await page.waitForFunction(previous=>document.querySelector('#graph-scene').getAttribute('transform')!==previous,zoomed);
   const wheeled=await transform();
   await page.mouse.move(box.x+25,box.y+25);await page.mouse.down();
   await page.mouse.move(box.x+80,box.y+55,{steps:5});await page.mouse.up();
-  assert.notEqual(await transform(),wheeled);
+  const released=await transform();
+  assert.notEqual(released,wheeled);
+  await settleCamera(page);
+  assert.notEqual(await transform(),released,'A flick should coast after release');
+  const beforeFit=await page.evaluate(()=>d3.zoomTransform(document.querySelector('svg.graph')).k);
+  await page.getByRole('button',{name:'Fit map',exact:true}).click();
+  assert.ok(await page.evaluate(()=>!!document.querySelector('svg.graph').__transition),'Fit should animate');
+  await page.waitForFunction(start=>d3.zoomTransform(document.querySelector('svg.graph')).k<start,beforeFit);
+  await settleCamera(page);
+  assert.equal(await transform(),fitted);
+
+  // New input cancels a flight immediately, and reduced motion removes animation.
+  await node.click();await assertCentered(page,'SROIQ');
+  await page.getByRole('button',{name:'Fit map',exact:true}).click();
+  await page.mouse.move(box.x+25,box.y+25);await page.mouse.wheel(0,-120);
+  await settleCamera(page);
+  assert.notEqual(await transform(),fitted);
+  await page.emulateMedia({reducedMotion:'reduce'});
   await page.getByRole('button',{name:'Fit map',exact:true}).click();
   assert.equal(await transform(),fitted);
+  assert.equal(await page.evaluate(()=>!!document.querySelector('svg.graph').__transition),false);
+  await page.mouse.move(box.x+25,box.y+25);await page.mouse.down();
+  await page.mouse.move(box.x+85,box.y+55,{steps:5});await page.mouse.up();
+  assert.equal(await page.evaluate(()=>!!document.querySelector('svg.graph').__transition),false);
+  await page.emulateMedia({reducedMotion:'no-preference'});
 
   // Filtering updates joins and relationship indices without replacing the SVG.
   for(const family of new Set(catalog.logics.map(item=>item.metadata.family))){
@@ -164,6 +193,7 @@ try{
   assert.ok(await page.locator('#logic-tag').isVisible());
   assert.ok(await page.locator('#record-kind').isVisible());
   await page.getByRole('button',{name:'Fit map',exact:true}).click();
+  await settleCamera(page);
   assert.ok(await page.locator('svg.graph').isVisible());
   await page.getByRole('button',{name:/Filters/}).click();
   for(const viewport of [{width:390,height:844},{width:320,height:568},{width:844,height:390},{width:1440,height:1100}]){
@@ -179,6 +209,7 @@ try{
     if(viewport.width<=520)assert.ok(bounds.height>=viewport.height*(viewport.width<=320?.5:.6));
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
     await page.getByRole('button',{name:'Fit map',exact:true}).click();
+    await settleCamera(page);
     assert.ok(await page.locator('.node').evaluateAll(nodes=>nodes.every(node=>{
       const box=node.getBoundingClientRect(),map=document.querySelector('svg.graph').getBoundingClientRect();
       return box.left>=map.left&&box.right<=map.right&&box.top>=map.top&&box.bottom<=map.bottom;
@@ -210,6 +241,13 @@ try{
   await touch.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:cx-65,y:cy-20,id:1},{x:cx+65,y:cy+20,id:2}]});
   await touch.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
   assert.notEqual(await phone.locator('#graph-scene').getAttribute('transform'),touchCamera);
+  assert.equal(await phone.evaluate(()=>!!document.querySelector('svg.graph').__transition),false,'Pinching must not cause pan momentum');
+  await touch.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:cx,y:cy,id:1}]});
+  for(const offset of [10,30,60])await touch.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:cx+offset,y:cy+10,id:1}]});
+  await touch.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+  const touchRelease=await phone.locator('#graph-scene').getAttribute('transform');
+  await settleCamera(phone);
+  assert.notEqual(await phone.locator('#graph-scene').getAttribute('transform'),touchRelease,'A touch flick should coast after release');
   await phone.getByRole('button',{name:'Expand map',exact:true}).tap();
   await phone.waitForFunction(()=>document.querySelector('svg.graph').clientHeight===innerHeight);
   await phone.screenshot({path:'/tmp/logicompendium-mobile-expanded.png'});
@@ -217,7 +255,7 @@ try{
   await phone.screenshot({path:'/tmp/logicompendium-mobile-touch.png'});
   await phone.close();
   assert.deepEqual(errors,[]);
-  console.log('Browser checks passed: property formula layout, offline D3 render, joins, selection, details, zoom/pan/fit, filters, edge keyboard access, empty state, comparison, navigation, responsive viewport, expanded map and mobile touch gestures.');
+  console.log('Browser checks passed: property formula layout, offline D3 render, joins, selection, details, animated fit, pan momentum, motion preferences, interruption, filters, edge keyboard access, empty state, comparison, navigation, responsive viewport, expanded map and mobile touch gestures.');
 }finally{
   await browser.close();
 }
