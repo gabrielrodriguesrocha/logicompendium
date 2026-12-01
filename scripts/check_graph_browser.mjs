@@ -50,6 +50,7 @@ try{
   assert.equal(await page.locator('[data-node="Cn"]').count(),1);
   assert.equal(await page.locator('[data-node]').evaluateAll(nodes=>nodes.filter(node=>/^C\d+$/.test(node.dataset.node)).length),0);
   for(const id of ['Cn','SROIQ','KLFI1','PALFI1','UMLFI1']){
+    await page.getByRole('button',{name:'Fit map',exact:true}).click();
     await page.locator(`[data-node="${id}"]`).dblclick();
     await page.locator('#detail-dialog[open]').waitFor();
     const properties=page.locator('.property-grid');
@@ -72,13 +73,27 @@ try{
     await page.keyboard.press('Escape');
   }
 
-  // Keyed updates retain the actual node, SVG, camera and keyboard focus.
+  async function assertCentered(page,id){
+    await page.waitForFunction(id=>{
+      const node=document.querySelector(`[data-node="${id}"] .node-box`).getBoundingClientRect();
+      const map=document.querySelector('svg.graph').getBoundingClientRect();
+      return Math.abs(node.x+node.width/2-map.x-map.width/2)<1&&Math.abs(node.y+node.height/2-map.y-map.height/2)<1&&node.width>=122;
+    },id);
+    // Wait for the D3 transition to finish before exercising another control.
+    await page.waitForFunction(()=>!document.querySelector('svg.graph').__transition);
+  }
+
+  // Selecting zooms and centers the node while retaining SVG and keyboard focus.
+  await page.getByRole('button',{name:'Fit map',exact:true}).click();
   const node=page.locator('[data-node="SROIQ"]');
   await page.evaluate(()=>{
     globalThis.retainedSVG=document.querySelector('svg.graph');
     globalThis.retainedNode=document.querySelector('[data-node="SROIQ"]');
   });
+  const overviewScale=await page.evaluate(()=>d3.zoomTransform(document.querySelector('svg.graph')).k);
   await node.click();
+  await assertCentered(page,'SROIQ');
+  assert.ok(await page.evaluate(()=>d3.zoomTransform(document.querySelector('svg.graph')).k)>overviewScale);
   assert.equal(await node.getAttribute('aria-pressed'),'true');
   assert.ok(await page.evaluate(()=>retainedNode===document.querySelector('[data-node="SROIQ"]')&&retainedSVG===document.querySelector('svg.graph')));
   await node.focus();await page.keyboard.press('Enter');
@@ -90,10 +105,13 @@ try{
 
   // One D3 camera handles buttons, wheel gestures, dragging and Fit.
   const transform=()=>page.locator('#graph-scene').getAttribute('transform');
+  await page.getByRole('button',{name:'Fit map',exact:true}).click();
   const fitted=await transform();
+  await node.click();
+  await assertCentered(page,'SROIQ');
   await page.getByRole('button',{name:'Zoom in',exact:true}).click();
   const zoomed=await transform();assert.notEqual(zoomed,fitted);
-  await node.click();assert.equal(await transform(),zoomed);
+  await node.click();await assertCentered(page,'SROIQ');assert.equal(await transform(),zoomed);
   const box=await page.locator('svg.graph').boundingBox();
   await page.mouse.move(box.x+25,box.y+25);await page.mouse.wheel(0,-200);
   await page.waitForFunction(previous=>document.querySelector('#graph-scene').getAttribute('transform')!==previous,zoomed);
@@ -180,6 +198,7 @@ try{
   await phone.locator('#compact-family').selectOption('Modal');
   await phone.getByRole('button',{name:/Filters/}).tap();
   await phone.locator('[data-node="K"]').tap();
+  await assertCentered(phone,'K');
   assert.equal(await phone.locator('[data-node="K"]').getAttribute('aria-pressed'),'true');
   await phone.getByRole('button',{name:/View system/}).tap();
   await phone.locator('#detail-dialog[open]').waitFor();

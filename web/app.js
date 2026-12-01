@@ -102,7 +102,7 @@ function renderGraph(){
     graphView=createGraph($('.graph'),{
       name,label,familyColor,
       subtitle:item=>subtitles[item.logic_id]||item.metadata.properties?.definition||item.metadata.family,
-      onSelect:id=>{state.selected=id;renderGraph();},
+      onSelect:id=>{state.selected=id;renderGraph();graphView?.focus(id);},
       onOpen:openDetail,onRelation:openRelation,
       onTransform:transform=>{state.pan=transform;},transform:state.pan,
     });
