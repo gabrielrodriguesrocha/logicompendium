@@ -27,14 +27,14 @@ function notify(message){$('#toast').textContent=message;$('#toast').hidden=fals
 function safeURL(url){try{const parsed=new URL(url);return ['https:','http:'].includes(parsed.protocol)?parsed.href:'#';}catch{return '#';}}
 function sourceLink(id){const source=state.document.sources?.find(item=>item.source_id===id);return source?`<a href="${escape(safeURL(source.url))}" target="_blank" rel="noopener noreferrer">${escape(source.title)} ↗</a>`:`<span>Unknown source: ${escape(id)}</span>`;}
 function references(ids=[]){return ids.map(id=>`<div class="source-key">${sourceLink(id)}</div>`).join('');}
-function matchingLogics(){
+function matchingLogics({includeNeighborhood=true}={}){
   let list=filterLogics(state.document.logics,state);
   const query=normalize(state.query.trim());
   if(query)list=list.filter(item=>normalize([item.logic_id,item.metadata.name,item.metadata.family,item.metadata.description,...item.metadata.aliases.map(aliasName),...item.metadata.aliases.filter(a=>typeof a!=='string').map(a=>a.author),...(item.metadata.authors||[]),...(item.metadata.tags||[])].join(' ')).includes(query));
-  if(state.focus){const ids=new Set([state.selected]);relationsFor(state.selected).filter(r=>state.types.has(r.relation_type)).forEach(r=>{ids.add(r.parent);ids.add(r.child);});list=list.filter(l=>ids.has(l.logic_id));}
+  if(state.focus&&includeNeighborhood){const ids=new Set([state.selected]);relationsFor(state.selected).filter(r=>state.types.has(r.relation_type)).forEach(r=>{ids.add(r.parent);ids.add(r.child);});list=list.filter(l=>ids.has(l.logic_id));}
   return list;
 }
-function visibleRelations(logics){const ids=new Set(logics.map(l=>l.logic_id));return state.document.relations.filter(r=>state.types.has(r.relation_type)&&ids.has(r.parent)&&ids.has(r.child));}
+function visibleRelations(logics,{directOnly=state.focus}={}){const ids=new Set(logics.map(l=>l.logic_id));return state.document.relations.filter(r=>state.types.has(r.relation_type)&&ids.has(r.parent)&&ids.has(r.child)&&(!directOnly||r.parent===state.selected||r.child===state.selected));}
 function setDocument(document){
   state.document=document;
   state.families=new Set(document.logics.map(item=>item.metadata.family));
@@ -85,16 +85,22 @@ function renderSources(){
 }
 const positions={CPL:[465,80],IPC:[245,160],K:[125,330],T:[285,410],S4:[465,430],S5:[650,450],FDE:[495,265],K3:[310,285],LP:[670,220],mbC:[825,365],J3:[840,95],LFI1:[990,240]};
 function graphPositions(list){
+  // Keep the underlying layout stable while moving between direct neighborhoods.
+  if(state.focus)list=matchingLogics({includeNeighborhood:false});
   const points=state.document.logics.every(l=>positions[l.logic_id])
     ?Object.fromEntries(list.map(l=>[l.logic_id,positions[l.logic_id]]))
-    :layoutGraph(list,visibleRelations(list));
+    :layoutGraph(list,visibleRelations(list,{directOnly:false}));
   return portraitMap.matches
     ?Object.fromEntries(Object.entries(points).map(([id,[x,y]])=>[id,[y*1.5,x*.75]]))
     :points;
 }
 function fitMap(animate=false){graphView?.fit({animate});}
 function zoom(factor){graphView?.scaleBy(factor);}
-function renderGraph(){
+function setConnectionFocus(focus){
+  state.focus=focus;
+  renderGraph({centerSelection:!focus});
+}
+function renderGraph({centerSelection=false}={}){
   const list=matchingLogics(),relations=visibleRelations(list),points=graphPositions(list);
   if(!$('.graph')){
     graphView?.destroy();
@@ -102,7 +108,7 @@ function renderGraph(){
     graphView=createGraph($('.graph'),{
       name,label,familyColor,
       subtitle:item=>subtitles[item.logic_id]||item.metadata.properties?.definition||item.metadata.family,
-      onSelect:id=>{state.selected=id;renderGraph();graphView?.focus(id);},
+      onSelect:id=>{state.selected=id;renderGraph({centerSelection:true});},
       onOpen:openDetail,onRelation:openRelation,
       onTransform:transform=>{state.pan=transform;},transform:state.pan,
     });
@@ -111,11 +117,14 @@ function renderGraph(){
   $('.map-wrap').hidden=!list.length;$('#map-empty').hidden=!!list.length;
   $('#map-context').hidden=!state.focus;
   $('#map-context').innerHTML=state.focus?`Neighborhood of ${escape(name(state.selected))} <button class="text-button" data-action="unfocus">Show all ↗</button>`:'';
-  graphView.update(list,relations.map(relation=>({relation,index:state.document.relations.indexOf(relation)})),points,state.selected,state.compare);
+  graphView.update(list,relations.map(relation=>({relation,index:state.document.relations.indexOf(relation)})),points,state.selected,state.compare,{animate:state.focus});
   const selected=logic(state.selected);
   $('#map-preview').innerHTML=selected?`<div class="selection-preview" style="--family-color:${familyColor(selected.metadata.family)}"><div class="preview-symbol">${escape(name(selected.logic_id))}</div><div class="preview-copy"><h3>${escape(selected.metadata.name)} ${tag(selected.metadata.properties?.record_kind==='Family'?'Family / framework':selected.metadata.family,selected.metadata.family)}</h3><p>${mathText(selected.metadata.description||'Explore this system’s formal data and relationships.')}</p></div><button class="text-button" data-action="focus">${state.focus?'Show all':'Focus connections'}</button><button class="button small" data-detail="${escape(selected.logic_id)}">View system ↗</button></div>`:'';
   const mapKey=JSON.stringify([list.map(item=>item.logic_id),[...state.types],portraitMap.matches]);
-  if(mapKey!==state.mapKey){state.mapKey=mapKey;fitMap();}
+  if(centerSelection&&list.some(item=>item.logic_id===state.selected)){
+    state.mapKey=mapKey;
+    graphView.focus(state.selected);
+  }else if(mapKey!==state.mapKey){state.mapKey=mapKey;fitMap();}
 }
 portraitMap.addEventListener('change',()=>{if(state.document&&state.view==='graph')renderGraph();});
 function showDialog(dialog){if(!dialog.open)dialog.showModal();}
@@ -160,7 +169,7 @@ document.addEventListener('click',event=>{
   if(button.dataset.toggleCompare){toggleCompare(button.dataset.toggleCompare);openDetail(button.dataset.toggleCompare);return;}
   if(button.dataset.neighborhood){state.tag='';state.recordKind='';state.lfiOnly=false;state.selected=button.dataset.neighborhood;state.focus=true;state.query='';$('#search').value='';state.families=new Set(state.document.logics.map(l=>l.metadata.family));$$('dialog[open]').forEach(d=>d.close());switchView('graph');return;}
   if(button.dataset.zoom){if(button.dataset.zoom==='reset')fitMap(true);else zoom(button.dataset.zoom==='in'?1.2:1/1.2);return;}
-  const actions={'expand-map':()=>{const expanded=document.body.classList.toggle('map-expanded');const button=$('.map-expand');button.setAttribute('aria-pressed',String(expanded));button.setAttribute('aria-label',expanded?'Exit expanded map':'Expand map');button.textContent=expanded?'✕':'⛶';},'reset-filters':()=>{state.tag='';state.recordKind='';state.lfiOnly=false;$('#lfi-filter').setAttribute('aria-pressed','false');state.query='';$('#search').value='';state.families=new Set(state.document.logics.map(l=>l.metadata.family));state.types=new Set(state.document.relations.map(r=>r.relation_type));state.focus=false;render();},focus:()=>{state.focus=!state.focus;renderGraph();},unfocus:()=>{state.focus=false;renderGraph();}};
+  const actions={'expand-map':()=>{const expanded=document.body.classList.toggle('map-expanded');const button=$('.map-expand');button.setAttribute('aria-pressed',String(expanded));button.setAttribute('aria-label',expanded?'Exit expanded map':'Expand map');button.textContent=expanded?'✕':'⛶';},'reset-filters':()=>{state.tag='';state.recordKind='';state.lfiOnly=false;$('#lfi-filter').setAttribute('aria-pressed','false');state.query='';$('#search').value='';state.families=new Set(state.document.logics.map(l=>l.metadata.family));state.types=new Set(state.document.relations.map(r=>r.relation_type));state.focus=false;render();},focus:()=>setConnectionFocus(!state.focus),unfocus:()=>setConnectionFocus(false)};
   if(button.dataset.action)actions[button.dataset.action]?.();
 });
 document.addEventListener('change',event=>{

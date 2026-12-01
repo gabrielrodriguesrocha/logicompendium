@@ -109,21 +109,37 @@ export function createGraph(element,{name,label,familyColor,subtitle,onSelect,on
   });
   observer.observe(element);
 
-  function update(logics,relations,positions,selected,compare){
+  function update(logics,relations,positions,selected,compare,{animate=false}={}){
+    const duration=animate&&!reducedMotion.matches?320:0;
+    function retire(selection){
+      selection.interrupt('visibility');
+      if(!duration)return selection.remove();
+      selection.classed('exiting',true).attr('aria-hidden','true').style('pointer-events','none');
+      selection.attr('tabindex',null).selectAll('[tabindex]').attr('tabindex',-1);
+      selection.selectAll('*').style('pointer-events','none');
+      return selection.transition('visibility').duration(160).style('opacity',0).remove();
+    }
+    function reveal(selection){
+      selection.interrupt('visibility').classed('exiting',false).attr('aria-hidden',null).style('pointer-events',null);
+      selection.selectAll('*').style('pointer-events',null);
+      if(duration)selection.transition('visibility').duration(duration).ease(d3.easeCubicInOut).style('opacity',1);
+      else selection.style('opacity',1);
+    }
     nodePositions=positions;
     points=logics.map(item=>positions[item.logic_id]);
     const edges=edgeLayer.selectAll('g.graph-edge').data(relations,r=>r.index).join(enter=>{
-      const group=enter.append('g').attr('class','graph-edge');
+      const group=enter.append('g').attr('class','graph-edge').style('opacity',duration?0:1);
       group.append('path').attr('class','edge');
       group.append('path').attr('class','edge-hit').attr('tabindex',0).attr('role','button').append('title');
       group.append('text').attr('class','edge-label').attr('text-anchor','middle').attr('aria-hidden','true');
       return group;
-    });
+    },update=>update,retire);
+    reveal(edges);
     edges.each(function(item){
       const r=item.relation,group=d3.select(this),geometry=edgePath(positions[r.parent],positions[r.child],item.index);
       group.select('path.edge').attr('d',geometry.d).attr('class',`edge ${r.relation_type}`)
         .attr('marker-end',r.relation_type==='equivalence'?null:'url(#logic-atlas-arrow)');
-      group.select('path.edge-hit').attr('d',geometry.d).attr('data-relation',item.index)
+      group.select('path.edge-hit').attr('tabindex',0).attr('d',geometry.d).attr('data-relation',item.index)
         .attr('aria-label',`${name(r.parent)} to ${name(r.child)}: ${label(r.relation_type)}`)
         .on('click.graph',event=>{event.stopPropagation();onRelation(item.index);})
         .on('keydown.graph',event=>{
@@ -134,7 +150,7 @@ export function createGraph(element,{name,label,familyColor,subtitle,onSelect,on
         .text(r.relation_type==='equivalence'?'≃ equivalent':label(r.relation_type));
     });
     const nodes=nodeLayer.selectAll('g.node').data(logics,item=>item.logic_id).join(enter=>{
-      const node=enter.append('g').attr('class','node').attr('role','button').attr('tabindex',0);
+      const node=enter.append('g').attr('class','node').style('opacity',duration?0:1).attr('role','button').attr('tabindex',0);
       node.append('title');
       node.append('rect').attr('class','node-box').attr('x',-61).attr('y',-35)
         .attr('width',122).attr('height',70).attr('rx',7).attr('fill','white').attr('stroke','#e1e5ed');
@@ -148,8 +164,9 @@ export function createGraph(element,{name,label,familyColor,subtitle,onSelect,on
       badge.append('text').attr('x',52).attr('y',-24).attr('fill','white')
         .attr('text-anchor','middle').attr('font-size',11).text('✓');
       return node;
-    });
-    nodes.attr('data-node',item=>item.logic_id)
+    },update=>update,retire);
+    reveal(nodes);
+    nodes.attr('tabindex',0).attr('data-node',item=>item.logic_id)
       .attr('transform',item=>`translate(${positions[item.logic_id]})`)
       .style('--family-color',item=>familyColor(item.metadata.family))
       .classed('selected',item=>selected===item.logic_id)
@@ -189,6 +206,6 @@ export function createGraph(element,{name,label,familyColor,subtitle,onSelect,on
       const camera=d3.zoomTransform(element),k=Math.max(MIN_SCALE,Math.min(MAX_SCALE,camera.k*factor));
       animateTo(d3.zoomIdentity.translate(width/2-(width/2-camera.x)*k/camera.k,height/2-(height/2-camera.y)*k/camera.k).scale(k),180);
     },
-    destroy(){svg.interrupt();observer.disconnect();svg.on('.zoom',null).classed('dragging',false);svg.selectAll('*').on('.graph',null).remove();},
+    destroy(){svg.interrupt();observer.disconnect();svg.selectAll('*').interrupt('visibility');svg.on('.zoom',null).classed('dragging',false);svg.selectAll('*').on('.graph',null).remove();},
   };
 }

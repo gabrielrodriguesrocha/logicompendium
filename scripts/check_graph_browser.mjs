@@ -9,6 +9,7 @@ try{
   page.setDefaultTimeout(10000);
   const errors=[];
   const settleCamera=page=>page.waitForFunction(()=>!document.querySelector('svg.graph').__transition);
+  const settleNeighborhood=page=>page.waitForFunction(()=>[...document.querySelectorAll('.node,.graph-edge')].every(el=>!el.__transition));
   page.on('pageerror',error=>errors.push(error.message));
   // All scripts and graph assets must work without third-party network requests.
   await page.route('**/*',route=>{
@@ -99,6 +100,23 @@ try{
   assert.ok(await page.evaluate(()=>d3.zoomTransform(document.querySelector('svg.graph')).k)>overviewScale);
   assert.equal(await node.getAttribute('aria-pressed'),'true');
   assert.ok(await page.evaluate(()=>retainedNode===document.querySelector('[data-node="SROIQ"]')&&retainedSVG===document.querySelector('svg.graph')));
+  // Leaving a connection neighborhood restores the selected logic in the full map.
+  for(const showAll of ['[data-action="focus"]','[data-action="unfocus"]']){
+    await page.getByRole('button',{name:'Focus connections',exact:true}).click();
+    await settleNeighborhood(page);
+    assert.ok(await page.locator('.node').count()<catalog.logics.length);
+    assert.equal(await node.getAttribute('aria-pressed'),'true');
+    assert.ok(await page.locator('.edge-hit').evaluateAll((edges,relations)=>edges.every(edge=>{
+      const relation=relations[Number(edge.dataset.relation)];
+      return relation.parent==='SROIQ'||relation.child==='SROIQ';
+    }),catalog.relations),'Focused edges must touch the selected logic');
+    await page.locator(showAll).click();
+    assert.equal(await page.locator('.node').count(),catalog.logics.length);
+    assert.equal(await page.locator('.node.selected').count(),1);
+    assert.equal(await node.getAttribute('aria-pressed'),'true');
+    assert.equal(await page.locator('#map-preview [data-detail]').getAttribute('data-detail'),'SROIQ');
+    await assertCentered(page,'SROIQ');
+  }
   await node.focus();await page.keyboard.press('Enter');
   await page.locator('#detail-dialog[open]').waitFor();
   assert.equal(await page.locator('#detail-content h2').textContent(),'SROIQ');
@@ -216,6 +234,42 @@ try{
     })));
     await page.screenshot({path:`/tmp/logicompendium-${viewport.width}x${viewport.height}.png`});
   }
+  // Walk a chain without resetting the camera or rearranging the shared nodes.
+  await page.getByRole('button',{name:'Fit map',exact:true}).click();await settleCamera(page);
+  await page.locator('[data-node="K"]').click();await assertCentered(page,'K');
+  await page.getByRole('button',{name:'Focus connections',exact:true}).click();
+  await settleNeighborhood(page);
+  for(const id of ['T','S4']){
+    const next=page.locator(`[data-node="${id}"]`),position=await next.getAttribute('transform');
+    const before=await next.locator('.node-box').boundingBox(),viewport=await page.locator('svg.graph').boundingBox();
+    const beforeDistance=Math.hypot(before.x+before.width/2-viewport.x-viewport.width/2,before.y+before.height/2-viewport.y-viewport.height/2);
+    await next.click();
+    assert.equal(await next.getAttribute('transform'),position);
+    const during=await next.locator('.node-box').boundingBox();
+    const duringDistance=Math.hypot(during.x+during.width/2-viewport.x-viewport.width/2,during.y+during.height/2-viewport.y-viewport.height/2);
+    assert.ok(duringDistance>beforeDistance*.5,'Centering should animate from the current camera');
+    const entering=page.locator(`[data-node="${id==='T'?'S4':'S5'}"]`);
+    assert.ok(Number(await entering.evaluate(el=>getComputedStyle(el).opacity))<1,'New neighbors should fade in');
+    await assertCentered(page,id);await settleNeighborhood(page);
+    const expected=catalog.relations.filter(r=>r.parent===id||r.child===id).filter(r=>modal.some(l=>l.logic_id===r.parent)&&modal.some(l=>l.logic_id===r.child));
+    assert.equal(await page.locator('.edge-hit').count(),expected.length);
+    assert.ok(await page.locator('.edge-hit').evaluateAll((edges,{relations,id})=>edges.every(edge=>{
+      const r=relations[Number(edge.dataset.relation)];return r.parent===id||r.child===id;
+    }),{relations:catalog.relations,id}));
+  }
+  // Interrupted fades must revive retained elements without duplicates or stale exits.
+  await page.evaluate(()=>{
+    for(const id of ['T','S4','T'])document.querySelector(`[data-node="${id}"]`).dispatchEvent(new MouseEvent('click',{bubbles:true}));
+  });
+  await assertCentered(page,'T');await settleNeighborhood(page);
+  assert.deepEqual(await page.locator('.node').evaluateAll(nodes=>nodes.map(node=>node.dataset.node).sort()),['K','S4','T']);
+  assert.equal(await page.locator('.exiting').count(),0);
+  await page.emulateMedia({reducedMotion:'reduce'});
+  await page.locator('[data-node="S4"]').click();
+  assert.equal(await page.locator('.exiting').count(),0);
+  assert.equal(await page.locator('.node').evaluateAll(nodes=>nodes.some(node=>!!node.__transition)),false);
+  await page.emulateMedia({reducedMotion:'no-preference'});
+  await page.locator('[data-action="focus"]').click();await assertCentered(page,'S4');
   await page.getByRole('button',{name:'Expand map',exact:true}).click();
   await page.waitForFunction(()=>document.querySelector('svg.graph').clientHeight===innerHeight);
   assert.equal((await page.locator('svg.graph').boundingBox()).width,1440);
@@ -231,6 +285,18 @@ try{
   await phone.locator('[data-node="K"]').tap();
   await assertCentered(phone,'K');
   assert.equal(await phone.locator('[data-node="K"]').getAttribute('aria-pressed'),'true');
+  await phone.getByRole('button',{name:'Focus connections',exact:true}).tap();
+  await settleNeighborhood(phone);
+  await phone.locator('[data-node="T"]').tap();await assertCentered(phone,'T');
+  await settleNeighborhood(phone);
+  assert.equal(await phone.locator('.edge-hit').count(),2);
+  const kBox=phone.locator('[data-node="K"] .node-box'),kBounds=await kBox.boundingBox();
+  await kBox.tap({position:{x:kBounds.width/2,y:kBounds.height-8}});await assertCentered(phone,'K');
+  await settleNeighborhood(phone);
+  await phone.locator('[data-action="focus"]').tap();
+  assert.equal(await phone.locator('[data-node="K"]').getAttribute('aria-pressed'),'true');
+  assert.equal(await phone.locator('.node').count(),modal.length);
+  await assertCentered(phone,'K');
   await phone.getByRole('button',{name:/View system/}).tap();
   await phone.locator('#detail-dialog[open]').waitFor();
   await phone.getByRole('button',{name:'Close system details'}).tap();
