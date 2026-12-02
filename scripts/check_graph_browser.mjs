@@ -9,7 +9,7 @@ try{
   page.setDefaultTimeout(10000);
   const errors=[];
   const settleCamera=page=>page.waitForFunction(()=>!document.querySelector('svg.graph').__transition);
-  const settleNeighborhood=page=>page.waitForFunction(()=>[...document.querySelectorAll('.node,.graph-edge')].every(el=>!el.__transition));
+  const settleNeighborhood=page=>page.waitForFunction(()=>[...document.querySelectorAll('.node,.graph-edge,.graph-nodes')].every(el=>!el.__transition));
   page.on('pageerror',error=>errors.push(error.message));
   // All scripts and graph assets must work without third-party network requests.
   await page.route('**/*',route=>{
@@ -247,17 +247,18 @@ try{
     })));
     await page.screenshot({path:`/tmp/logicompendium-${viewport.width}x${viewport.height}.png`});
   }
-  // Walk a chain without resetting the camera or rearranging the shared nodes.
+  // Walk a chain with compact neighborhood redraws and a smooth camera.
   await page.getByRole('button',{name:'Fit map',exact:true}).click();await settleCamera(page);
   await page.locator('[data-node="K"]').click();await assertCentered(page,'K');
   await page.getByRole('button',{name:'Focus connections',exact:true}).click();
   await settleNeighborhood(page);
   for(const id of ['T','S4','S5']){
-    const next=page.locator(`[data-node="${id}"]`),position=await next.getAttribute('transform');
+    const next=page.locator(`[data-node="${id}"]`);
+    await next.evaluate(el=>globalThis.retainedNeighbor=el);
     const before=await next.locator('.node-box').boundingBox(),viewport=await page.locator('svg.graph').boundingBox();
     const beforeDistance=Math.hypot(before.x+before.width/2-viewport.x-viewport.width/2,before.y+before.height/2-viewport.y-viewport.height/2);
     await next.click();
-    assert.equal(await next.getAttribute('transform'),position);
+    assert.ok(await next.evaluate(el=>el===globalThis.retainedNeighbor));
     const during=await next.locator('.node-box').boundingBox();
     const duringDistance=Math.hypot(during.x+during.width/2-viewport.x-viewport.width/2,during.y+during.height/2-viewport.y-viewport.height/2);
     assert.ok(duringDistance>beforeDistance*.5,'Centering should animate from the current camera');
@@ -340,6 +341,25 @@ try{
   await phone.getByRole('button',{name:'Exit expanded map',exact:true}).tap();
   await phone.screenshot({path:'/tmp/logicompendium-mobile-touch.png'});
   await phone.close();
+  // BLE must be laid out locally rather than inheriting the full graph's large gaps.
+  const blePage=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
+  blePage.on('pageerror',error=>errors.push(error.message));
+  await blePage.goto(page.url());await blePage.locator('[data-node="BLE"]').waitFor();
+  await blePage.locator('[data-node="BLE"]').tap();await assertCentered(blePage,'BLE');
+  await blePage.getByRole('button',{name:'Focus connections',exact:true}).tap();
+  await assertNeighborhoodFits(blePage);
+  assert.deepEqual(await blePage.locator('.node').evaluateAll(nodes=>nodes.map(n=>n.dataset.node).sort()),['BLE','FDE','LET_J']);
+  for(const viewport of [{width:390,height:844},{width:1440,height:1100}]){
+    await blePage.setViewportSize(viewport);await assertNeighborhoodFits(blePage);
+    const boxes=await blePage.locator('.node-box').evaluateAll(nodes=>nodes.map(node=>{
+      const b=node.getBoundingClientRect();return {x:b.x,y:b.y,width:b.width,height:b.height};
+    }));
+    assert.ok(boxes.every(b=>b.width>=100),'A small neighborhood should have readable nodes');
+    const centers=boxes.map(b=>viewport.width<850?b.y+b.height/2:b.x+b.width/2).sort((a,b)=>a-b);
+    assert.ok(Math.abs((centers[1]-centers[0])-(centers[2]-centers[1]))<1,'BLE neighbors should be evenly spaced');
+    await blePage.screenshot({path:`/tmp/logicompendium-ble-${viewport.width}.png`});
+  }
+  await blePage.close();
   assert.deepEqual(errors,[]);
   console.log('Browser checks passed: property formula layout, offline D3 render, joins, selection, details, animated fit, pan momentum, motion preferences, interruption, filters, edge keyboard access, empty state, comparison, navigation, responsive viewport, expanded map and mobile touch gestures.');
 }finally{

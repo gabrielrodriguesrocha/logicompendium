@@ -37,7 +37,7 @@ export function createGraph(element,{name,label,familyColor,subtitle,onSelect,on
   const scene=svg.append('g').attr('id','graph-scene');
   const edgeLayer=scene.append('g').attr('class','graph-edges');
   const nodeLayer=scene.append('g').attr('class','graph-nodes');
-  let points=[],nodePositions={},pan=null;
+  let points=[],nodePositions={},displayPositions={},pan=null;
   const reducedMotion=matchMedia('(prefers-reduced-motion: reduce)');
   function animateTo(target,duration,ease=d3.easeCubicInOut){
     svg.interrupt();
@@ -111,7 +111,9 @@ export function createGraph(element,{name,label,familyColor,subtitle,onSelect,on
   });
   observer.observe(element);
 
-  function update(logics,relations,positions,selected,compare,{animate=false}={}){
+  function update(logics,relations,positions,selected,compare,{animate=false,animateLayout=animate}={}){
+    nodeLayer.interrupt('layout');
+    const layoutDuration=animateLayout&&!reducedMotion.matches?420:0;
     const duration=animate&&!reducedMotion.matches?320:0;
     function retire(selection){
       selection.interrupt('visibility');
@@ -129,6 +131,11 @@ export function createGraph(element,{name,label,familyColor,subtitle,onSelect,on
     }
     nodePositions=positions;
     points=logics.map(item=>positions[item.logic_id]);
+    const movements=logics.map(item=>{
+      const id=item.logic_id,target=positions[id];
+      displayPositions[id]??=target;
+      return {id,from:displayPositions[id],target,interpolate:d3.interpolateArray(displayPositions[id],target)};
+    });
     const edges=edgeLayer.selectAll('g.graph-edge').data(relations,r=>r.index).join(enter=>{
       const group=enter.append('g').attr('class','graph-edge').style('opacity',duration?0:1);
       group.append('path').attr('class','edge');
@@ -138,18 +145,17 @@ export function createGraph(element,{name,label,familyColor,subtitle,onSelect,on
     },update=>update,retire);
     reveal(edges);
     edges.each(function(item){
-      const r=item.relation,group=d3.select(this),geometry=edgePath(positions[r.parent],positions[r.child],item.index);
-      group.select('path.edge').attr('d',geometry.d).attr('class',`edge ${r.relation_type}`)
+      const r=item.relation,group=d3.select(this);
+      group.select('path.edge').attr('class',`edge ${r.relation_type}`)
         .attr('marker-end',r.relation_type==='equivalence'?null:'url(#logic-atlas-arrow)');
-      group.select('path.edge-hit').attr('tabindex',0).attr('d',geometry.d).attr('data-relation',item.index)
+      group.select('path.edge-hit').attr('tabindex',0).attr('data-relation',item.index)
         .attr('aria-label',`${name(r.parent)} to ${name(r.child)}: ${label(r.relation_type)}`)
         .on('click.graph',event=>{event.stopPropagation();onRelation(item.index);})
         .on('keydown.graph',event=>{
           if(['Enter',' '].includes(event.key)){event.preventDefault();event.stopPropagation();onRelation(item.index);}
         })
         .select('title').text(r.description||label(r.relation_type));
-      group.select('text.edge-label').attr('x',geometry.mx).attr('y',geometry.my-7)
-        .text(r.relation_type==='equivalence'?'≃ equivalent':label(r.relation_type));
+      group.select('text.edge-label').text(r.relation_type==='equivalence'?'≃ equivalent':label(r.relation_type));
     });
     const nodes=nodeLayer.selectAll('g.node').data(logics,item=>item.logic_id).join(enter=>{
       const node=enter.append('g').attr('class','node').style('opacity',duration?0:1).attr('role','button').attr('tabindex',0);
@@ -169,7 +175,6 @@ export function createGraph(element,{name,label,familyColor,subtitle,onSelect,on
     },update=>update,retire);
     reveal(nodes);
     nodes.attr('tabindex',0).attr('data-node',item=>item.logic_id)
-      .attr('transform',item=>`translate(${positions[item.logic_id]})`)
       .style('--family-color',item=>familyColor(item.metadata.family))
       .classed('selected',item=>selected===item.logic_id)
       .classed('family-record',item=>item.metadata.properties?.record_kind==='Family')
@@ -186,6 +191,25 @@ export function createGraph(element,{name,label,familyColor,subtitle,onSelect,on
     nodes.select('.node-subtitle').text(item=>subtitle(item).slice(0,20));
     nodes.select('.node-pill').text(item=>item.metadata.properties?.record_kind==='Family'?'Family / framework':item.metadata.tags?.[0]||item.metadata.family);
     nodes.select('.node-comparison').attr('display',item=>compare.has(item.logic_id)?null:'none');
+    // Move nodes and redraw their attached edges from the same interpolated positions.
+    function draw(){
+      nodeLayer.selectAll('g.node').attr('transform',item=>`translate(${displayPositions[item.logic_id]})`);
+      edgeLayer.selectAll('g.graph-edge').each(function(item){
+        const r=item.relation,group=d3.select(this),geometry=edgePath(displayPositions[r.parent],displayPositions[r.child],item.index);
+        group.selectAll('path').attr('d',geometry.d);
+        group.select('text.edge-label').attr('x',geometry.mx).attr('y',geometry.my-7);
+      });
+    }
+    if(layoutDuration&&movements.some(({from,target})=>from[0]!==target[0]||from[1]!==target[1])){
+      draw();
+      nodeLayer.transition('layout').duration(layoutDuration).ease(d3.easeCubicInOut).tween('positions',()=>t=>{
+        for(const {id,interpolate} of movements)displayPositions[id]=interpolate(t);
+        draw();
+      });
+    }else{
+      for(const {id,target} of movements)displayPositions[id]=target;
+      draw();
+    }
   }
 
   return {
@@ -208,6 +232,6 @@ export function createGraph(element,{name,label,familyColor,subtitle,onSelect,on
       const camera=d3.zoomTransform(element),k=Math.max(MIN_SCALE,Math.min(MAX_SCALE,camera.k*factor));
       animateTo(d3.zoomIdentity.translate(width/2-(width/2-camera.x)*k/camera.k,height/2-(height/2-camera.y)*k/camera.k).scale(k),180);
     },
-    destroy(){svg.interrupt();observer.disconnect();svg.selectAll('*').interrupt('visibility');svg.on('.zoom',null).classed('dragging',false);svg.selectAll('*').on('.graph',null).remove();},
+    destroy(){svg.interrupt();observer.disconnect();svg.selectAll('*').interrupt('visibility').interrupt('layout');svg.on('.zoom',null).classed('dragging',false);svg.selectAll('*').on('.graph',null).remove();},
   };
 }

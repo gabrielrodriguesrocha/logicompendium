@@ -85,11 +85,10 @@ function renderSources(){
 }
 const positions={CPL:[465,80],IPC:[245,160],K:[125,330],T:[285,410],S4:[465,430],S5:[650,450],FDE:[495,265],K3:[310,285],LP:[670,220],mbC:[825,365],J3:[840,95],LFI1:[990,240]};
 function graphPositions(list){
-  // Keep the underlying layout stable while moving between direct neighborhoods.
-  if(state.focus)list=matchingLogics({includeNeighborhood:false});
-  const points=state.document.logics.every(l=>positions[l.logic_id])
+  // Focused views get a compact layout of just the direct neighborhood.
+  const points=!state.focus&&state.document.logics.every(l=>positions[l.logic_id])
     ?Object.fromEntries(list.map(l=>[l.logic_id,positions[l.logic_id]]))
-    :layoutGraph(list,visibleRelations(list,{directOnly:false}));
+    :layoutGraph(list,visibleRelations(list));
   return portraitMap.matches
     ?Object.fromEntries(Object.entries(points).map(([id,[x,y]])=>[id,[y*1.5,x*.75]]))
     :points;
@@ -98,7 +97,7 @@ function fitMap(animate=false){graphView?.fit({animate});}
 function zoom(factor){graphView?.scaleBy(factor);}
 function setConnectionFocus(focus){
   state.focus=focus;
-  renderGraph({centerSelection:!focus});
+  renderGraph({centerSelection:!focus,fitNeighborhood:focus});
 }
 function renderGraph({centerSelection=false,fitNeighborhood=false}={}){
   const list=matchingLogics(),relations=visibleRelations(list),points=graphPositions(list);
@@ -117,7 +116,7 @@ function renderGraph({centerSelection=false,fitNeighborhood=false}={}){
   $('.map-wrap').hidden=!list.length;$('#map-empty').hidden=!!list.length;
   $('#map-context').hidden=!state.focus;
   $('#map-context').innerHTML=state.focus?`Neighborhood of ${escape(name(state.selected))} <button class="text-button" data-action="unfocus">Show all ↗</button>`:'';
-  graphView.update(list,relations.map(relation=>({relation,index:state.document.relations.indexOf(relation)})),points,state.selected,state.compare,{animate:state.focus});
+  graphView.update(list,relations.map(relation=>({relation,index:state.document.relations.indexOf(relation)})),points,state.selected,state.compare,{animate:state.focus,animateLayout:state.focus||centerSelection});
   const selected=logic(state.selected);
   $('#map-preview').innerHTML=selected?`<div class="selection-preview" style="--family-color:${familyColor(selected.metadata.family)}"><div class="preview-symbol">${escape(name(selected.logic_id))}</div><div class="preview-copy"><h3>${escape(selected.metadata.name)} ${tag(selected.metadata.properties?.record_kind==='Family'?'Family / framework':selected.metadata.family,selected.metadata.family)}</h3><p>${mathText(selected.metadata.description||'Explore this system’s formal data and relationships.')}</p></div><button class="text-button" data-action="focus">${state.focus?'Show all':'Focus connections'}</button><button class="button small" data-detail="${escape(selected.logic_id)}">View system ↗</button></div>`:'';
   const mapKey=JSON.stringify([list.map(item=>item.logic_id),[...state.types],portraitMap.matches]);
