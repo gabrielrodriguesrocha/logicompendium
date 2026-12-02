@@ -148,9 +148,10 @@ export function createGraph(element,{name,label,familyColor,subtitle,onSelect,on
       const r=item.relation,group=d3.select(this);
       group.select('path.edge').attr('class',`edge ${r.relation_type}`)
         .attr('marker-end',r.relation_type==='equivalence'?null:'url(#logic-atlas-arrow)');
-      group.select('path.edge-hit').attr('tabindex',0).attr('data-relation',item.index)
+      group.attr('data-relation',item.index)
+        .on('click.graph',event=>{event.stopPropagation();onRelation(item.index);});
+      group.select('path.edge-hit').attr('tabindex',0)
         .attr('aria-label',`${name(r.parent)} to ${name(r.child)}: ${label(r.relation_type)}`)
-        .on('click.graph',event=>{event.stopPropagation();onRelation(item.index);})
         .on('keydown.graph',event=>{
           if(['Enter',' '].includes(event.key)){event.preventDefault();event.stopPropagation();onRelation(item.index);}
         })

@@ -120,7 +120,7 @@ try{
     assert.ok(await page.locator('.node').count()<catalog.logics.length);
     assert.equal(await node.getAttribute('aria-pressed'),'true');
     assert.ok(await page.locator('.edge-hit').evaluateAll((edges,relations)=>edges.every(edge=>{
-      const relation=relations[Number(edge.dataset.relation)];
+      const relation=relations[Number(edge.parentElement.dataset.relation)];
       return relation.parent==='SROIQ'||relation.child==='SROIQ';
     }),catalog.relations),'Focused edges must touch the selected logic');
     await page.locator(showAll).click();
@@ -194,13 +194,29 @@ try{
   assert.equal(await page.locator('.edge.language_extension').count(),0);
   await expansions.check();
   const edge=page.locator('.edge-hit').first();
-  const index=Number(await edge.getAttribute('data-relation'));
+  const index=await edge.evaluate(path=>Number(path.parentElement.dataset.relation));
   const edgeData=catalog.relations[index];
   await edge.focus();await page.keyboard.press('Space');
   await page.locator('#detail-dialog[open]').waitFor();
   assert.ok((await page.locator('#detail-content').textContent()).includes(edgeData.description));
   await page.keyboard.press('Escape');
   await page.getByRole('button',{name:/Filters/}).click();
+  await page.getByRole('button',{name:'Fit map',exact:true}).click();
+  await settleCamera();
+  const labelHit=await page.locator('.edge-label').evaluateAll(labels=>{
+    for(const label of labels){
+      const {x,y,width,height}=label.getBoundingClientRect();
+      const point={x:x+width/2,y:y+height/2};
+      if(document.elementFromPoint(point.x,point.y)===label){
+        return {...point,index:Number(label.parentElement.dataset.relation)};
+      }
+    }
+  });
+  assert.ok(labelHit,'Expected a visible relationship label to click');
+  await page.mouse.click(labelHit.x,labelHit.y);
+  await page.locator('#detail-dialog[open]').waitFor();
+  assert.ok((await page.locator('#detail-content').textContent()).includes(catalog.relations[labelHit.index].description));
+  await page.keyboard.press('Escape');
   await page.locator('#search').fill('no-such-logic-xyz');
   await page.locator('#map-empty').waitFor({state:'visible'});
   assert.equal(await page.locator('.node').count(),0);
@@ -274,7 +290,7 @@ try{
     const expected=catalog.relations.filter(r=>r.parent===id||r.child===id).filter(r=>modal.some(l=>l.logic_id===r.parent)&&modal.some(l=>l.logic_id===r.child));
     assert.equal(await page.locator('.edge-hit').count(),expected.length);
     assert.ok(await page.locator('.edge-hit').evaluateAll((edges,{relations,id})=>edges.every(edge=>{
-      const r=relations[Number(edge.dataset.relation)];return r.parent===id||r.child===id;
+      const r=relations[Number(edge.parentElement.dataset.relation)];return r.parent===id||r.child===id;
     }),{relations:catalog.relations,id}));
   }
   // Interrupted fades must revive retained elements without duplicates or stale exits.
