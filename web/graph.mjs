@@ -4,6 +4,7 @@ import * as distribution from './vendor/d3/d3.min.js';
 // This bridge also permits importing the geometry helpers in Node tests.
 const d3 = globalThis.d3 ?? distribution.default;
 const WIDTH=1120, HEIGHT=530, MIN_SCALE=.001, MAX_SCALE=3;
+const TAP_DURATION=250, DOUBLE_TAP_DELAY=350, TAP_MOVEMENT=10, DOUBLE_TAP_DISTANCE=30;
 
 export function fitTransform(points,width=WIDTH,height=HEIGHT){
   if(!points.length)return d3.zoomIdentity;
@@ -38,6 +39,7 @@ export function createGraph(element,{name,label,familyColor,subtitle,onSelect,on
   const edgeLayer=scene.append('g').attr('class','graph-edges');
   const nodeLayer=scene.append('g').attr('class','graph-nodes');
   let points=[],nodePositions={},displayPositions={},pan=null;
+  let touchStart=null,lastTap=null;
   const reducedMotion=matchMedia('(prefers-reduced-motion: reduce)');
   function animateTo(target,duration,ease=d3.easeCubicInOut){
     svg.interrupt();
@@ -53,6 +55,37 @@ export function createGraph(element,{name,label,familyColor,subtitle,onSelect,on
     // Keep momentum short and bounded, even after a very fast flick.
     const travel=Math.min(140,speed*120),camera=d3.zoomTransform(element);
     animateTo(d3.zoomIdentity.translate(camera.x+release.vx/speed*travel,camera.y+release.vy/speed*travel).scale(camera.k),280,d3.easeCubicOut);
+  }
+  function scaleBy(factor,[x,y]=[width/2,height/2]){
+    pan=null;lastTap=null;svg.interrupt();fitted=false;
+    const camera=d3.zoomTransform(element),k=Math.max(MIN_SCALE,Math.min(MAX_SCALE,camera.k*factor));
+    animateTo(d3.zoomIdentity.translate(x-(x-camera.x)*k/camera.k,y-(y-camera.y)*k/camera.k).scale(k),180);
+  }
+  function trackTap(event){
+    const touch=event.touches[0];
+    const background=event.touches.length===1&&!event.target.closest('[data-node],[data-relation]');
+    if(event.type==='touchstart'&&background){
+      touchStart={x:touch.clientX,y:touch.clientY,time:performance.now()};
+    }else if(event.type!=='touchmove'||!touchStart||
+      Math.hypot(touch.clientX-touchStart.x,touch.clientY-touchStart.y)>TAP_MOVEMENT){
+      touchStart=null;lastTap=null;
+    }
+  }
+  function finishTap(event){
+    if(!touchStart||event?.type!=='touchend')return false;
+    const start=touchStart;touchStart=null;
+    const [touch]=event.changedTouches;
+    const tap={x:touch.clientX,y:touch.clientY,time:performance.now()};
+    if(tap.time-start.time>TAP_DURATION||Math.hypot(tap.x-start.x,tap.y-start.y)>TAP_MOVEMENT){
+      lastTap=null;
+      return false;
+    }
+    if(lastTap&&tap.time-lastTap.time<=DOUBLE_TAP_DELAY&&Math.hypot(tap.x-lastTap.x,tap.y-lastTap.y)<=DOUBLE_TAP_DISTANCE){
+      scaleBy(2,d3.pointer(touch,element));
+      return true;
+    }
+    lastTap=tap;
+    return false;
   }
   const behavior=d3.zoom().extent(()=>[[0,0],[width,height]]).scaleExtent([MIN_SCALE,MAX_SCALE])
     .interpolate((a,b)=>{
@@ -87,14 +120,19 @@ export function createGraph(element,{name,label,familyColor,subtitle,onSelect,on
       scene.attr('transform',event.transform);
       onTransform?.({x:event.transform.x,y:event.transform.y,k:event.transform.k});
     })
-    .on('end.graph',event=>{svg.classed('dragging',false);coast(event);});
-  svg.call(behavior).on('dblclick.zoom',null);
+    .on('end.graph',event=>{
+      svg.classed('dragging',false);
+      if(!finishTap(event.sourceEvent))coast(event);
+    });
+  svg.call(behavior).on('dblclick.zoom',null)
+    // Observe touch movement before D3 consumes it for panning or pinching.
+    .on('touchstart.tap touchmove.tap touchcancel.tap',trackTap,{capture:true,passive:true});
   svg.call(behavior.transform,d3.zoomIdentity.translate(transform?.x??0,transform?.y??0).scale(transform?.k??1));
 
   function fit({animate=false}={}){
     width=element.clientWidth||width;height=element.clientHeight||height;
     svg.attr('viewBox',`0 0 ${width} ${height}`);
-    pan=null;
+    pan=null;lastTap=null;
     fitted=true;
     if(points.length)animateTo(fitTransform(points,width,height),animate?650:0);
   }
@@ -228,11 +266,7 @@ export function createGraph(element,{name,label,familyColor,subtitle,onSelect,on
       pan=null;
       animateTo(target,420);
     },
-    scaleBy(factor){
-      pan=null;svg.interrupt();fitted=false;
-      const camera=d3.zoomTransform(element),k=Math.max(MIN_SCALE,Math.min(MAX_SCALE,camera.k*factor));
-      animateTo(d3.zoomIdentity.translate(width/2-(width/2-camera.x)*k/camera.k,height/2-(height/2-camera.y)*k/camera.k).scale(k),180);
-    },
-    destroy(){svg.interrupt();observer.disconnect();svg.selectAll('*').interrupt('visibility').interrupt('layout');svg.on('.zoom',null).classed('dragging',false);svg.selectAll('*').on('.graph',null).remove();},
+    scaleBy,
+    destroy(){svg.interrupt();observer.disconnect();svg.selectAll('*').interrupt('visibility').interrupt('layout');svg.on('.zoom',null).on('.tap',null).classed('dragging',false);svg.selectAll('*').on('.graph',null).remove();},
   };
 }

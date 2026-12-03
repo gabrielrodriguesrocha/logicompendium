@@ -31,7 +31,7 @@ Python and Lark are used only during the build. The generated site contains HTML
 
 ## Explore
 
-- **Relationship map:** select a system for a preview; double-click or press Enter for full details. Drag to pan, scroll or use buttons to zoom. Focus a system's immediate connections, filter families, and toggle edge types. Click an edge to read its scope and citations.
+- **Relationship map.** Select a system for a preview. Double-click or press Enter for full details. Drag to pan. Scroll, pinch, or use the zoom buttons. On a touchscreen, double-tap the map background to zoom in at that point. Focus a system's immediate connections, filter families, and toggle edge types. Click an edge to read its scope and citations.
 - **Logic catalog:** search by identifier, name, alias, author, description, or tag. For example, `J_3` and `J₃` both find the J₃ record. Select two to four systems for comparison.
 - **Logic filters:** choose **Family → Modal** to show just the modal category, or use **Only** beside any sidebar family. Combine family selections with a tag (such as **Normal modal**, **Knowledge**, or **LFI**), record kind (individual systems or families/frameworks), and search. Tags describe overlapping classifications; the family selector uses each record's primary browsing category. Filters apply to both the map and catalog. **Clear all filters** restores all records and relationship types.
 - **System details:** inspect annotated names, signatures, logical properties, encoded matrix fragments, presentations, adequacy claims, and references.

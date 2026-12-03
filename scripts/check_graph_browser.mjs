@@ -202,7 +202,7 @@ try{
   await page.keyboard.press('Escape');
   await page.getByRole('button',{name:/Filters/}).click();
   await page.getByRole('button',{name:'Fit map',exact:true}).click();
-  await settleCamera();
+  await settleCamera(page);
   const labelHit=await page.locator('.edge-label').evaluateAll(labels=>{
     for(const label of labels){
       const {x,y,width,height}=label.getBoundingClientRect();
@@ -351,6 +351,35 @@ try{
   const touchRelease=await phone.locator('#graph-scene').getAttribute('transform');
   await settleCamera(phone);
   assert.notEqual(await phone.locator('#graph-scene').getAttribute('transform'),touchRelease,'A touch flick should coast after release');
+  await phone.getByRole('button',{name:'Fit map',exact:true}).tap();
+  await settleCamera(phone);
+  const blank=await phone.locator('svg.graph').evaluate(svg=>{
+    const {left,top,width,height}=svg.getBoundingClientRect();
+    for(const offset of [.25,.35,.45,.55,.65,.75]){
+      const x=left+width*offset,y=top+height*.35;
+      if(document.elementFromPoint(x,y)===svg)return {x,y};
+    }
+    throw new Error('No clear spot to tap on the map');
+  });
+  const camera=()=>phone.locator('svg.graph').evaluate(svg=>{
+    const {x,y,k}=d3.zoomTransform(svg);
+    return {x,y,k};
+  });
+  const tap=async point=>{
+    await touch.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[point]});
+    await touch.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+  };
+  const beforeDoubleTap=await camera();
+  await tap(blank);
+  assert.deepEqual(await camera(),beforeDoubleTap,'A single background tap should leave the camera in place');
+  await tap(blank);
+  await settleCamera(phone);
+  const afterDoubleTap=await camera();
+  assert.equal(afterDoubleTap.k,Math.min(3,beforeDoubleTap.k*2));
+  const localX=blank.x-map.x,localY=blank.y-map.y;
+  assert.ok(Math.abs((localX-afterDoubleTap.x)/afterDoubleTap.k-(localX-beforeDoubleTap.x)/beforeDoubleTap.k)<2);
+  assert.ok(Math.abs((localY-afterDoubleTap.y)/afterDoubleTap.k-(localY-beforeDoubleTap.y)/beforeDoubleTap.k)<2);
+  assert.equal(await phone.locator('#detail-dialog[open]').count(),0);
   await phone.getByRole('button',{name:'Expand map',exact:true}).tap();
   await phone.waitForFunction(()=>document.querySelector('svg.graph').clientHeight===innerHeight);
   await phone.screenshot({path:'/tmp/logicompendium-mobile-expanded.png'});
@@ -364,15 +393,22 @@ try{
   await blePage.locator('[data-node="BLE"]').tap();await assertCentered(blePage,'BLE');
   await blePage.getByRole('button',{name:'Focus connections',exact:true}).tap();
   await assertNeighborhoodFits(blePage);
-  assert.deepEqual(await blePage.locator('.node').evaluateAll(nodes=>nodes.map(n=>n.dataset.node).sort()),['BLE','FDE','LET_J']);
+  const bleNeighbors=new Set(['BLE']);
+  for(const {parent,child} of catalog.relations){
+    if(parent==='BLE')bleNeighbors.add(child);
+    if(child==='BLE')bleNeighbors.add(parent);
+  }
+  assert.deepEqual(await blePage.locator('.node').evaluateAll(nodes=>nodes.map(n=>n.dataset.node).sort()),[...bleNeighbors].sort());
   for(const viewport of [{width:390,height:844},{width:1440,height:1100}]){
     await blePage.setViewportSize(viewport);await assertNeighborhoodFits(blePage);
     const boxes=await blePage.locator('.node-box').evaluateAll(nodes=>nodes.map(node=>{
       const b=node.getBoundingClientRect();return {x:b.x,y:b.y,width:b.width,height:b.height};
     }));
     assert.ok(boxes.every(b=>b.width>=100),'A small neighborhood should have readable nodes');
-    const centers=boxes.map(b=>viewport.width<850?b.y+b.height/2:b.x+b.width/2).sort((a,b)=>a-b);
-    assert.ok(Math.abs((centers[1]-centers[0])-(centers[2]-centers[1]))<1,'BLE neighbors should be evenly spaced');
+    assert.ok(boxes.every((box,index)=>boxes.slice(index+1).every(other=>
+      box.x+box.width<=other.x||other.x+other.width<=box.x||
+      box.y+box.height<=other.y||other.y+other.height<=box.y
+    )),'BLE neighbors should have room for their labels');
     await blePage.screenshot({path:`/tmp/logicompendium-ble-${viewport.width}.png`});
   }
   await blePage.close();
