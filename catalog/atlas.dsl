@@ -5886,13 +5886,235 @@ relation {
   references = ["lfi_imperfect_reasoning", "lfi_dynamic_turn"]
 }
 
+// Propositional logics with strong negation.
+
+source nelson_falsity {
+  title = "Constructible falsity"
+  url = "https://doi.org/10.2307/2268973"
+  authors = ["David Nelson"]
+  year = 1949
+}
+
+source nelson_inexact {
+  title = "Constructible falsity and inexact predicates"
+  url = "https://doi.org/10.2307/2274105"
+  authors = ["Ahmad Almukdad", "David Nelson"]
+  year = 1984
+}
+
+source nelson_frames {
+  title = "Hyperintensionality for Logics"
+  url = "https://doi.org/10.1007/s10670-025-01047-y"
+  authors = ["Maria Beatrice Buonaguidi"]
+  year = 2026
+}
+
+source wansing_connexive {
+  title = "Connexive Modal Logic"
+  url = "https://www.aiml.net/volumes/volume5/"
+  authors = ["Heinrich Wansing"]
+  year = 2005
+}
+
+source omori_wansing_c {
+  title = "An Extension of Connexive Logic C"
+  url = "https://www.aiml.net/volumes/volume13/Omori-Wansing.pdf"
+  authors = ["Hitoshi Omori", "Heinrich Wansing"]
+  year = 2020
+}
+
+logic N4 {
+  metadata {
+    name = "Nelson’s paraconsistent logic N4"
+    family = "Paraconsistent"
+    aliases = ["N_4", "N₄", "Nelson’s N4"]
+    desc = "Propositional constructive logic with strong negation and independent support for truth and falsity. Implication is positively forced by the intuitionistic clause and negatively forced by local support for its antecedent and the falsity of its consequent."
+    authors = ["Ahmad Almukdad", "David Nelson"]
+    year = 1984
+    tags = ["Constructive", "Strong negation", "Paraconsistent", "Paracomplete", "Kripke"]
+    properties {
+      explosion = "Not valid"
+      excluded_middle = "Not valid"
+      double_negation = "Valid"
+      notation = "Strong negation is $\\sim$ in the schemata. The symbol $\\leftrightarrow$ abbreviates $(A \\to B) \\land (B \\to A)$."
+      source_location = "Omori and Wansing, Section 2, Remarks 2.2 and 2.4"
+    }
+    references = ["nelson_inexact", "omori_wansing_c", "let_epistemic"]
+  }
+  signature {
+    operator not(1)
+    operator and(2)
+    operator or(2)
+    operator implies(2)
+  }
+  presentation "Hilbert" {
+    type = "Hilbert"
+    extends = presentation.N4."Shared Hilbert schemata"
+    axiom negated_implication { formula = "\\sim(A \\to B) \\leftrightarrow (A \\land \\sim B)" }
+  }
+  presentation "Shared Hilbert schemata" {
+    type = "Hilbert fragment"
+    axiom weakening { formula = "A \\to (B \\to A)" }
+    axiom distribution { formula = "(A \\to (B \\to D)) \\to ((A \\to B) \\to (A \\to D))" }
+    axiom conjunction_left { formula = "(A \\land B) \\to A" }
+    axiom conjunction_right { formula = "(A \\land B) \\to B" }
+    axiom conjunction_intro { formula = "(D \\to A) \\to ((D \\to B) \\to (D \\to (A \\land B)))" }
+    axiom disjunction_left { formula = "A \\to (A \\lor B)" }
+    axiom disjunction_right { formula = "B \\to (A \\lor B)" }
+    axiom disjunction_elim { formula = "(A \\to D) \\to ((B \\to D) \\to ((A \\lor B) \\to D))" }
+    axiom double_negation { formula = "\\sim\\sim A \\leftrightarrow A" }
+    axiom negated_conjunction { formula = "\\sim(A \\land B) \\leftrightarrow (\\sim A \\lor \\sim B)" }
+    axiom negated_disjunction { formula = "\\sim(A \\lor B) \\leftrightarrow (\\sim A \\land \\sim B)" }
+    rule modus_ponens { premise = ["A", "A \\to B"] conclusion = "B" }
+  }
+  semantics "Kripke semantics" {
+    type = "RelationalSemantics"
+    restriction frames { expression = "Use a nonempty preordered set of worlds. Each atom has independently chosen upward-closed sets of worlds supporting its truth and its falsity." }
+    forcing negation { condition = "Strong negation exchanges truth and falsity support at the same world." }
+    forcing conjunction { condition = "Truth requires truth support for both conjuncts. Falsity requires falsity support for at least one conjunct." }
+    forcing disjunction { condition = "Truth requires truth support for at least one disjunct. Falsity requires falsity support for both disjuncts." }
+    forcing implication_truth { condition = "Every world at or above the current world that supports truth of the antecedent supports truth of the consequent." }
+    forcing implication_falsity { condition = "The current world supports truth of the antecedent and falsity of the consequent." }
+    restriction consequence { expression = "At every world in every model, truth support for all premises entails truth support for the conclusion." }
+  }
+}
+
+logic N3 {
+  metadata {
+    name = "Nelson’s constructive logic N3"
+    family = "Intuitionistic"
+    aliases = ["N_3", "N₃", "Nelson’s N3"]
+    desc = "Propositional constructive logic with strong negation. N3 adds explosion to N4. At each world a proposition may have truth support, falsity support, or neither."
+    authors = ["David Nelson"]
+    year = 1949
+    tags = ["Constructive", "Strong negation", "Paracomplete", "Kripke"]
+    properties {
+      explosion = "Valid"
+      excluded_middle = "Not valid"
+      double_negation = "Valid"
+      notation = "Strong negation is $\\sim$ in the schemata. Intuitionistic negation is definable as $A \\to \\sim A$."
+      source_location = "Buonaguidi, Section 4, Definitions 4.5–4.6 and 4.11–4.12"
+    }
+    references = ["nelson_falsity", "nelson_frames"]
+  }
+  signature {
+    operator not(1)
+    operator and(2)
+    operator or(2)
+    operator implies(2)
+  }
+  presentation "Hilbert" {
+    type = "Hilbert"
+    extends = presentation.N4."Hilbert"
+    axiom explosion { formula = "A \\to (\\sim A \\to B)" }
+  }
+  semantics "Kripke semantics" {
+    type = "RelationalSemantics"
+    restriction frames { expression = "Use a nonempty preordered set of worlds. Each atom has two upward-closed sets of worlds supporting its truth and its falsity." }
+    restriction atomic_disjointness { expression = "For each atom, its truth and falsity support sets are disjoint. A world may belong to neither set." }
+    forcing negation { condition = "Strong negation exchanges truth and falsity support at the same world." }
+    forcing conjunction { condition = "Truth requires truth support for both conjuncts. Falsity requires falsity support for at least one conjunct." }
+    forcing disjunction { condition = "Truth requires truth support for at least one disjunct. Falsity requires falsity support for both disjuncts." }
+    forcing implication_truth { condition = "Every world at or above the current world that supports truth of the antecedent supports truth of the consequent." }
+    forcing implication_falsity { condition = "The current world supports truth of the antecedent and falsity of the consequent." }
+    restriction consequence { expression = "At every world in every model, truth support for all premises entails truth support for the conclusion." }
+  }
+}
+
+logic C {
+  metadata {
+    name = "Wansing’s connexive logic C"
+    family = "Paraconsistent"
+    aliases = ["Wansing’s C", "Connexive C"]
+    desc = "Constructive connexive propositional logic. It keeps N4’s truth clause for implication and changes its falsity clause to require that truth of the antecedent entails falsity of the consequent at every accessible world."
+    authors = ["Heinrich Wansing"]
+    year = 2005
+    tags = ["Connexive", "Constructive", "Strong negation", "Paraconsistent", "Paracomplete", "Kripke"]
+    properties {
+      explosion = "Not valid"
+      excluded_middle = "Not valid"
+      double_negation = "Valid"
+      aristotles_theses = "$\\sim(A \\to \\sim A)$ and $\\sim(\\sim A \\to A)$ are valid."
+      boethius_theses = "$(A \\to B) \\to \\sim(A \\to \\sim B)$ and $(A \\to \\sim B) \\to \\sim(A \\to B)$ are valid."
+      notation = "Strong negation is $\\sim$ in the schemata. The symbol $\\leftrightarrow$ abbreviates $(A \\to B) \\land (B \\to A)$."
+      source_location = "Omori and Wansing, Section 2, Definitions 2.1 and 2.3"
+    }
+    references = ["wansing_connexive", "omori_wansing_c"]
+  }
+  signature {
+    operator not(1)
+    operator and(2)
+    operator or(2)
+    operator implies(2)
+  }
+  presentation "Hilbert" {
+    type = "Hilbert"
+    extends = presentation.N4."Shared Hilbert schemata"
+    axiom negated_implication { formula = "\\sim(A \\to B) \\leftrightarrow (A \\to \\sim B)" }
+  }
+  semantics "Kripke semantics" {
+    type = "RelationalSemantics"
+    restriction frames { expression = "Use a nonempty preordered set of worlds. Each atom has independently chosen upward-closed sets of worlds supporting its truth and its falsity." }
+    forcing negation { condition = "Strong negation exchanges truth and falsity support at the same world." }
+    forcing conjunction { condition = "Truth requires truth support for both conjuncts. Falsity requires falsity support for at least one conjunct." }
+    forcing disjunction { condition = "Truth requires truth support for at least one disjunct. Falsity requires falsity support for both disjuncts." }
+    forcing implication_truth { condition = "Every world at or above the current world that supports truth of the antecedent supports truth of the consequent." }
+    forcing implication_falsity { condition = "Every world at or above the current world that supports truth of the antecedent supports falsity of the consequent." }
+    restriction consequence { expression = "At every world in every model, truth support for all premises entails truth support for the conclusion." }
+  }
+  adequacy "Kripke adequacy" {
+    syntax = presentation."Hilbert"
+    semantics = semantics."Kripke semantics"
+    theorem soundness_and_completeness {
+      status = "Proved"
+      formal_statement = "\\Gamma \\vdash_{\\mathsf{C}} A \\iff \\Gamma \\models_{\\mathsf{C}} A"
+      desc = "Wansing (2005), restated as Theorem 2.6 in Omori and Wansing (2020)."
+    }
+  }
+}
+
+relation {
+  type = "extension"
+  parent = N4
+  child = N3
+  desc = "In the common propositional language, add strong-negation explosion $A \\to (\\sim A \\to B)$. Equivalently, restrict N4 models to disjoint atomic truth and falsity support."
+  status = "Literature-backed; explicit language scope"
+  references = ["nelson_frames"]
+}
+
+relation {
+  type = "conservative_extension"
+  parent = FDE
+  child = N4
+  desc = "Add Nelson’s implication. In the shared language of strong negation, conjunction, and disjunction, each world uses the FDE operations and every FDE valuation occurs in a single-world N4 model."
+  status = "Follows from the cited semantic clauses"
+  references = ["omori_wansing_c", "let_measuring"]
+}
+
+relation {
+  type = "conservative_extension"
+  parent = FDE
+  child = C
+  desc = "Add connexive implication. In the shared language of strong negation, conjunction, and disjunction, each world uses the FDE operations and every FDE valuation occurs in a single-world C model."
+  status = "Follows from the cited semantic clauses"
+  references = ["omori_wansing_c", "let_measuring"]
+}
+
+relation {
+  type = "equivalence"
+  parent = N4
+  child = BLE
+  desc = "The propositional consequence relations coincide under the identification of Nelson’s strong negation with BLE’s evidence negation and the other matching connectives."
+  status = "Literature-backed; explicit language scope"
+  references = ["let_epistemic"]
+}
+
 // Evidence bases and logics of evidence and truth (original bullet-equipped LET_F).
 
 logic BLE {
   metadata {
     name = "Basic logic of evidence"
     family = "Paraconsistent"
-    aliases = ["Nelson’s N4", "N4", "N_4"]
     desc = "Evidence-preserving logic with constructive implication; equivalent to Nelson’s N4. Contradictory and missing evidence are permitted."
     authors = ["Walter Carnielli", "Abilio Rodrigues"]
     year = 2017

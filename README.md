@@ -56,13 +56,14 @@ In descriptions, properties, restrictions, and forcing clauses, delimit mathemat
 
 ## Catalog coverage
 
-The current `catalog/atlas.dsl` seed contains **101 records, 179 relationships and 33 bibliographic sources** across eleven browsing categories. These are **97 individual systems or explicitly scoped fragments** and **four family/framework records**: Cn, 8Kb, DEL and description logics. The LFI subset contains 47 individual systems. Counts change when the catalog is updated and rebuilt.
+The current `catalog/atlas.dsl` seed contains **104 records, 183 relationships and 38 bibliographic sources** across eleven browsing categories. These are **100 individual systems or explicitly scoped fragments** and **four family/framework records**: Cn, 8Kb, DEL and description logics. The LFI subset contains 47 individual systems. Counts change when the catalog is updated and rebuilt.
 
 | Branch | Included systems and scope | Details |
 | --- | --- | --- |
 | Classical, intuitionistic, modal and many-valued | CPL, IPC, K/T/S4/S5, FDE and K3 | Inspect each record's presentation and references |
 | Quantified | FOL, full SO and MSO, Henkin SO, QmbC and QLFI1 | [Quantified-logic coverage](catalog/QUANTIFIED_LOGIC_COVERAGE.md) |
-| Evidence and truth | FDE, BLE (Nelson’s N4), LET_J and the original bullet-equipped LET_F | [Evidence-logic coverage](catalog/EVIDENCE_LOGIC_COVERAGE.md) |
+| Strong negation and connexive logic | Nelson’s N3 and N4, and Wansing’s propositional C | Inspect each record’s Hilbert calculus, Kripke semantics and references |
+| Evidence and truth | FDE, BLE, LET_J and the original bullet-equipped LET_F | [Evidence-logic coverage](catalog/EVIDENCE_LOGIC_COVERAGE.md) |
 | Paraconsistent and LFI | mbC extensions, Ci/Cila variants, J3/LFI1, P1, replacement-enriched LFIs, da Costa’s finite Cn family, Cω, and the symbolic 8Kb family | [LFI coverage](catalog/LFI_COVERAGE.md) |
 | Paraconsistent epistemic and dynamic | KLFI1, KB4LFI1, S5LFI1, PALFI1, action-model and factual-update variants | [Dynamic LFI1 coverage](catalog/DYNAMIC_LFI_COVERAGE.md) |
 | Epistemic and doxastic | Multi-agent K/T/S4/S5, common/distributed knowledge, and KD45 belief | [Epistemic and dynamic coverage](catalog/DYNAMIC_EPISTEMIC_COVERAGE.md) |

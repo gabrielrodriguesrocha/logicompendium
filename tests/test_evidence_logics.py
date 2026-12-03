@@ -52,8 +52,50 @@ class EvidenceLogicTests(unittest.TestCase):
             self.assertTrue(record['metadata']['references'])
             self.assertEqual('LFI' in record['metadata']['tags'], identifier != 'BLE')
         self.assertNotIn('LFI', self.records['FDE']['metadata']['tags'])
-        self.assertIn('N4', self.records['BLE']['metadata']['aliases'])
         self.assertIn(r'\neg\circ A', self.records['LET_F']['metadata']['properties']['variant_scope'])
+
+    def test_nelson_and_connexive_presentations_keep_their_distinct_axioms(self):
+        n3, n4, connexive = (self.records[identifier] for identifier in ('N3', 'N4', 'C'))
+        self.assertEqual(n3['signature'], n4['signature'])
+        self.assertEqual(connexive['signature'], n4['signature'])
+
+        n3_hilbert, n4_hilbert, c_hilbert = (
+            next(p for p in record['presentations'] if p['presentation_name'] == 'Hilbert')
+            for record in (n3, n4, connexive)
+        )
+        self.assertEqual(n3_hilbert['extends'],
+                         {'logic_id': 'N4', 'presentation_name': 'Hilbert'})
+        self.assertEqual(n4_hilbert['extends'], c_hilbert['extends'])
+        self.assertEqual(c_hilbert['extends'],
+                         {'logic_id': 'N4', 'presentation_name': 'Shared Hilbert schemata'})
+        self.assertEqual([a['formula'] for a in n3_hilbert['axioms']],
+                         [r'A \to (\sim A \to B)'])
+        self.assertEqual([a['formula'] for a in n4_hilbert['axioms']],
+                         [r'\sim(A \to B) \leftrightarrow (A \land \sim B)'])
+        self.assertEqual([a['formula'] for a in c_hilbert['axioms']],
+                         [r'\sim(A \to B) \leftrightarrow (A \to \sim B)'])
+
+    def test_strong_negation_models_and_graph_preserve_their_scope(self):
+        n3, n4, connexive = (
+            self.records[identifier]['semantics'][0] for identifier in ('N3', 'N4', 'C')
+        )
+        self.assertEqual(n3['forcing'], n4['forcing'])
+        for semantics in (n4, connexive):
+            self.assertNotIn('atomic_disjointness', {r['id'] for r in semantics['restrictions']})
+        self.assertIn('atomic_disjointness', {r['id'] for r in n3['restrictions']})
+        n4_clauses = {f['id']: f['condition'] for f in n4['forcing']}
+        c_clauses = {f['id']: f['condition'] for f in connexive['forcing']}
+        self.assertIn('current world supports', n4_clauses.pop('implication_falsity'))
+        self.assertIn('Every world at or above', c_clauses.pop('implication_falsity'))
+        self.assertEqual(n4_clauses, c_clauses)
+
+        new_ids = {'N3', 'N4', 'C'}
+        relations = {(r['parent'], r['child']): r['relation_type']
+                     for r in self.document['relations']
+                     if r['parent'] in new_ids or r['child'] in new_ids}
+        self.assertEqual(relations, {('N4', 'BLE'): 'equivalence', ('N4', 'N3'): 'extension',
+                                     ('FDE', 'N4'): 'conservative_extension',
+                                     ('FDE', 'C'): 'conservative_extension'})
 
     def test_bivaluations_keep_global_implication_and_one_way_classicality(self):
         for identifier in ['BLE', 'LET_J', 'LET_F']:

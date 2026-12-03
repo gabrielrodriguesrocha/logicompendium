@@ -8,7 +8,7 @@ provide their evidence-preserving bases without a classicality operator.
 | Record | Primitive connectives | Scope |
 | --- | --- | --- |
 | FDE | Negation, conjunction, disjunction | Full four-valued matrix; independent positive and negative evidence |
-| BLE | FDE language plus implication | Basic logic of evidence, equivalent to Nelson's N4; constructive implication |
+| BLE | FDE language plus implication | Basic logic of evidence with constructive implication |
 | LET_J | BLE language plus circle | Classicality restores explosion and excluded middle for its argument |
 | LET_F | FDE language plus circle and bullet | Original classicality/non-classicality language without implication |
 
@@ -28,10 +28,12 @@ adds conditions on negated classicality formulas;
 this catalog does not merge that presentation with the original bullet language.
 
 The graph records conservative expansions FDE → BLE, BLE → LET_J and
-FDE → LET_F, each with its language scope and references. No direct strength or
-equivalence edge between LET_J and LET_F is asserted. Representative inference
-rules are explicitly sketches, not complete natural deduction calculi; in
-particular the DSL does not implement assumption discharge or proof search.
+FDE → LET_F, each with its language scope and references. The equivalence
+edge from Nelson's N4 to BLE records their shared propositional consequence
+relation. The N4 record supplies the Hilbert calculus and Kripke semantics,
+and the BLE record supplies the evidence interpretation and bivaluations.
+The evidence records use representative inference rules to illustrate their
+natural deduction presentations.
 
 Definitions cite [Carnielli and Rodrigues (2017)](https://doi.org/10.1007/s11229-017-1621-7),
 Sections 3–4 (online-first year; journal volume appeared in 2019), and
